@@ -1,0 +1,62 @@
+# Audra
+
+[English](README.md)
+
+Audra, Claude Code'un işi planlamasına, her adım için uygun modeli seçmesine ve takıldığında daha önce işe yarayan çözümleri bulmasına yardımcı olur.
+
+Bir dosyanın yerini bulmakla güvenlik incelemesi yapmak aynı özeni gerektirmiyor. Audra, Claude'un ne kadar çaba harcayacağını işe göre seçmesini sağlar. Geçmişte çözdüğünüz bir sorun tekrarlanırsa bütün notlarınızı her sohbete taşımadan ilgili kaydı bulabilirsiniz.
+
+## Kurulum
+
+Claude Code ve Node.js 18 veya üzeri gerekir. Terminalden `node` komutunu çalıştırabiliyor olmanız yeterli. Ek paket kurmanıza gerek yok. Claude Code'da sırayla şu komutları çalıştırın.
+
+```text
+/plugin marketplace add audrq/audra
+/plugin install audra@audra
+/audra:setup
+```
+
+Kurulum komutu henüz görünmüyorsa `/reload-plugins` yazıp tekrar deneyin. Audra araçların sürümlerini kontrol eder. Hangilerini kullanmak istediğinizi, kod yazarken hangisine öncelik vereceğinizi ve hangi kontrollerin açık kalacağını tek seferde sorar. `CLAUDE.md` ve `settings.json` dosyalarınıza dokunmaz.
+
+## Nasıl çalışır?
+
+- [`/audra:setup`](skills/setup/SKILL.md) tercihlerinizi kaydeder. Ayarları değiştirmek veya kontrolleri kapatmak için aynı komutu yeniden çalıştırın.
+- [`/audra:plan`](skills/plan/SKILL.md) isteğinizi netleştirir, işi adımlara böler ve her adım için model ve efor seçer. Son kontrolü ana oturum yapar.
+- [`/audra:lessons`](skills/lessons/SKILL.md) bir sorunla karşılaştığınızda kendi notlarınızda arama yapar ve işe yaradığı doğrulanan çözümleri kaydeder. Defter başlangıçta boştur.
+
+Üç otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez.
+
+| Kontrol | Ne zaman devreye girer? |
+|---|---|
+| Plan | Bir alt ajana veya desteklenen bir araca iş vermeden önce plan becerisinin çalıştırılmasını ister. Sohbet bağlamı özetlenince planı yeniden çağırmak gerekir. |
+| Model seçimi | Alt ajan için açıkça model seçilmesini ister ve `fork` çağrılarını engeller. İlk iki kontrol `web-fetch` ve `claude-code-guide` için geçerli değildir. |
+| Ders hatırlatıcısı | 30 dakika içinde aynı program iki kez hata verirse, benzer bir hata tekrarlanırsa veya aynı terminal komutu dört kez çalışırsa deftere bakmayı önerir. |
+
+Yalnızca Claude ile çalışabilir veya [Codex](skills/plan/references/codex.md), [Antigravity](skills/plan/references/agy.md) ve [Command Code](skills/plan/references/commandcode.md) araçlarından istediklerinizi ekleyebilirsiniz. Audra size sormadan araç kurmaz veya oturum açmaz.
+
+## Veriler ve gizlilik
+
+Ayarlar (`config.json`) ve dersler (`lessons/*.md`) varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz.
+
+Hatırlatıcı, sistemin geçici dizinindeki `audra/` klasörüne zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz.
+
+Audra kullanım verisi toplamaz. Kontroller bilgisayarınızda çalışır. Harici araçlar kodunuzu, isteklerinizi ve yüklediğiniz dosyaları kendi sağlayıcılarına gönderir. Derslere parola, anahtar veya kişisel bilgi yazmayın.
+
+## Güncelleme ve kaldırma
+
+Terminalde yapmak istediğiniz işleme uygun [Claude Code komutunu](https://code.claude.com/docs/en/plugins/install) çalıştırın.
+
+```sh
+claude plugin update audra@audra
+claude plugin uninstall audra@audra
+```
+
+Güncelleme veya kaldırma sırasında ayarlarınız ve dersleriniz korunur. Artık ihtiyacınız yoksa veri klasörünü ayrıca silebilirsiniz.
+
+## Sınırlar ve teşekkür
+
+Audra henüz yeni. Şimdiye kadar yalnızca Windows'ta denendi. Bazı karmaşık komutları tanımayabilir. Bu kontroller iş akışına yardımcı olur, güvenlik sağlamaz.
+
+İşi netleştirme ve hata ayıklama konusunda [Superpowers](https://github.com/obra/superpowers), iş devri konusunda [delegate-skills](https://github.com/amElnagdy/delegate-skills) projesinden esinlendik.
+
+[MIT lisansı](LICENSE)

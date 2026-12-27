@@ -1,0 +1,14 @@
+{
+  "name": "audra",
+  "description": "Audra, a planning and model-selection plugin for Claude Code.",
+  "owner": {
+    "name": "Furky"
+  },
+  "plugins": [
+    {
+      "name": "audra",
+      "source": "./",
+      "description": "Plan work in Claude Code, choose a model for each task, and learn from repeated failures."
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { defaults, fixture, root } from "./helpers.mjs";
+
+const read = file => fs.readFileSync(path.join(root, file), "utf8");
+const json = file => JSON.parse(read(file));
+// Include new release files before they have been staged.
+const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+  cwd: root, encoding: "utf8",
+}).split("\0").filter(Boolean);
+
+test("the package, plugin and marketplace describe the same release", () => {
+  const pkg = json("package.json");
+  const plugin = json(".claude-plugin/plugin.json");
+  const marketplace = json(".claude-plugin/marketplace.json");
+  assert.equal(marketplace.plugins.length, 1);
+  const [entry] = marketplace.plugins;
+  assert.equal(entry.source, "./");
+  for (const item of [pkg, marketplace, entry, plugin]) assert.equal(item.name, "audra");
+  assert.equal(plugin.displayName, "Audra");
+  assert.equal(plugin.license, "MIT");
+  assert.equal(plugin.author.name, marketplace.owner.name);
+  assert.equal(plugin.description, entry.description);
+  assert.equal(pkg.version, plugin.version);
+  assert.equal(entry.version, undefined, "keep the plugin version in plugin.json only");
+  assert.ok(read("CHANGELOG.md").split(/\r?\n/).includes("## " + plugin.version));
+});
+
+test("each event runs exactly the intended Node hook", () => {
+  const expected = {
+    PreToolUse: ["Agent|Bash|PowerShell", "plan-gate"],
+    PostToolUseFailure: ["", "lessons-reminder"],
+    PostToolUse: ["Bash|PowerShell", "lessons-reminder"],
+  };
+  const { hooks } = json("hooks/hooks.json");
+  assert.deepEqual(Object.keys(hooks).sort(), Object.keys(expected).sort());
+  for (const [event, [matcher, script]] of Object.entries(expected)) {
+    const file = "hooks/" + script + ".mjs";
+    assert.deepEqual(hooks[event], [{ matcher, hooks: [{
+      type: "command", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/" + file], timeout: 10,
+    }] }]);
+    assert.ok(fs.statSync(path.join(root, file)).isFile());
+  }
+});
+
+test("manifest commands run from a clean directory with spaces before and after setup", t => {
+  const { dir, env } = fixture(t);
+  const plugin = path.join(dir, "plugin cache", "audra");
+  fs.cpSync(path.join(root, "hooks"), path.join(plugin, "hooks"), { recursive: true });
+  env.AUDRA_HOME = path.join(dir, "custom home");
+  const { hooks } = json("hooks/hooks.json");
+  function run(event, tool_name, error) {
+    const [{ command, args }] = hooks[event][0].hooks;
+    const input = JSON.stringify({
+      hook_event_name: event, session_id: "clean", tool_name, tool_input: { command: "git status" }, error,
+    });
+    const output = execFileSync(command, args.map(arg => arg.replace("${CLAUDE_PLUGIN_ROOT}", plugin)), {
+      cwd: dir, env, input, encoding: "utf8", timeout: 10000,
+    });
+    return output && JSON.parse(output).hookSpecificOutput;
+  }
+  assert.equal(run("PreToolUse", "Agent"), "");
+  assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
+  assert.equal(run("PostToolUse", "Bash"), "");
+  assert.ok(!fs.existsSync(env.AUDRA_STATE));
+
+  const example = read("skills/setup/SKILL.md").match(/`{3}json\r?\n([^\x60]+)`{3}/)[1];
+  assert.deepEqual(JSON.parse(example), defaults);
+  fs.mkdirSync(path.join(env.AUDRA_HOME, "lessons"), { recursive: true });
+  fs.writeFileSync(path.join(env.AUDRA_HOME, "config.json"), example);
+  assert.equal(run("PreToolUse", "Agent").permissionDecision, "deny");
+  assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
+  assert.match(run("PostToolUseFailure", "Read", "missing").additionalContext, /audra:lessons/);
+});
+
+test("skills have matching frontmatter and concise descriptions", () => {
+  const skills = files.filter(file => file.endsWith("/SKILL.md"));
+  assert.deepEqual(skills.sort(), ["skills/lessons/SKILL.md", "skills/plan/SKILL.md", "skills/setup/SKILL.md"]);
+  for (const file of skills) {
+    const front = read(file).replace(/\r\n/g, "\n").match(/^---\n([\s\S]+?)\n---\n/)?.[1];
+    assert.ok(front, file);
+    assert.equal(front.match(/^name: (.+)$/m)?.[1], path.basename(path.dirname(file)));
+    const description = front.match(/^description: (.+)$/m)?.[1].trim();
+    assert.ok(description && description.length <= 1024, file);
+  }
+});
+
+test("all relative Markdown links resolve", () => {
+  for (const file of files.filter(name => name.endsWith(".md"))) {
+    for (const [, href] of read(file).matchAll(/\]\(([^\s)]+)\)/g)) {
+      if (/^(?:[a-z]+:|#|\/\/)/i.test(href)) continue;
+      const target = path.resolve(root, path.dirname(file), decodeURIComponent(href.split("#")[0]));
+      assert.ok(fs.existsSync(target), file + " links to " + href);
+    }
+  }
+});
+
+test("release text contains no private paths, identifiers, account details or dated instructions", () => {
+  const patterns = [
+    /[a-z]:[\\/]+(?:users|proj[e]ler|documents and settings)[\\/]+/i,
+    /\/(?:home|Users)\/[\w.-]+\//,
+    /\.[k]aynak\b/i,
+    /\b(?:red\s+line|kırmızı\s+çizgi)\b/iu,
+    /\b(?:ChatGPT|Gemini|Google AI)\s+(?:Plus|Pro|Ultra)\b/i,
+    /\b(?:sub[s]cription|aboneli[kğ]|abone[s]i)/iu,
+    /(?:quota|limit|kota)[^\n]{0,30}\d+\s*(?:%|hours?|tokens?|saat)/i,
+    /(?:user|kullanıcı)[^\n]{0,50}\b20\d\d-\d\d-\d\d\b/iu,
+    /\b20\d\d-\d\d-\d\d\b.{0,40}["“]/,
+    /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i,
+  ];
+  for (const file of files) {
+    const content = read(file);
+    if (content.includes("\0")) continue;
+    for (const pattern of patterns) {
+      assert.ok(!pattern.test(content), file + " matched " + pattern);
+    }
+  }
+});

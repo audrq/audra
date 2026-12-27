@@ -1,0 +1,20 @@
+{
+  "name": "audra",
+  "displayName": "Audra",
+  "version": "0.1.0",
+  "description": "Plan work in Claude Code, choose a model for each task, and learn from repeated failures.",
+  "author": {
+    "name": "Furky",
+    "url": "https://github.com/audrq"
+  },
+  "homepage": "https://github.com/audrq/audra",
+  "repository": "https://github.com/audrq/audra",
+  "license": "MIT",
+  "keywords": [
+    "planning",
+    "delegation",
+    "model-selection",
+    "debugging",
+    "lessons"
+  ]
+}
