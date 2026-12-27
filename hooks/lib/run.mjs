@@ -14,7 +14,7 @@ export async function runHook(url, handler) {
     if (!input || typeof input !== "object" || input.agent_id) return;
     const config = loadConfig();
     if (!config) return;
-    const output = handler(input, config);
+    const output = await handler(input, config);
     if (output) console.log(JSON.stringify({ hookSpecificOutput: output }));
   } catch {
     // Malformed events, unreadable transcripts and unavailable state are safe to skip.

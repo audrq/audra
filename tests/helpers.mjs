@@ -12,6 +12,7 @@ export const defaults = {
   planGate: true,
   requireAgentModel: true,
   lessonsReminder: true,
+  titleReminder: true,
 };
 
 export function fixture(t) {

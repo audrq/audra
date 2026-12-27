@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Added an optional session title reminder for Claude apps that support `set_session_title`.
+- Upgrading from 0.1.0? Your settings still work. Run `/audra:setup` again to enable the reminder.
+
 ## 0.1.0
 
 - Added guided setup for Claude alone or with Codex, Antigravity and Command Code.

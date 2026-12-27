@@ -31,6 +31,7 @@ test("the package, plugin and marketplace describe the same release", () => {
 
 test("each event runs exactly the intended Node hook", () => {
   const expected = {
+    UserPromptSubmit: ["", "title-reminder"],
     PreToolUse: ["Agent|Bash|PowerShell", "plan-gate"],
     PostToolUseFailure: ["", "lessons-reminder"],
     PostToolUse: ["Bash|PowerShell", "lessons-reminder"],

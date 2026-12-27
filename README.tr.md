@@ -24,13 +24,16 @@ Kurulum komutu henüz görünmüyorsa `/reload-plugins` yazıp tekrar deneyin. A
 - [`/audra:plan`](skills/plan/SKILL.md) isteğinizi netleştirir, işi adımlara böler ve her adım için model ve efor seçer. Son kontrolü ana oturum yapar.
 - [`/audra:lessons`](skills/lessons/SKILL.md) bir sorunla karşılaştığınızda kendi notlarınızda arama yapar ve işe yaradığı doğrulanan çözümleri kaydeder. Defter başlangıçta boştur.
 
-Üç otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez.
+Dört otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez.
 
 | Kontrol | Ne zaman devreye girer? |
 |---|---|
 | Plan | Bir alt ajana veya desteklenen bir araca iş vermeden önce plan becerisinin çalıştırılmasını ister. Sohbet bağlamı özetlenince planı yeniden çağırmak gerekir. |
 | Model seçimi | Alt ajan için açıkça model seçilmesini ister ve `fork` çağrılarını engeller. İlk iki kontrol `web-fetch` ve `claude-code-guide` için geçerli değildir. |
 | Ders hatırlatıcısı | 30 dakika içinde aynı program iki kez hata verirse, benzer bir hata tekrarlanırsa veya aynı terminal komutu dört kez çalışırsa deftere bakmayı önerir. |
+| Başlık hatırlatıcısı | Claude'a sohbete başlık vermesini hatırlatır. Başlığı fark ettikten sonra her 25 mesajda bir hâlâ uygun olup olmadığını sorar. Sizin seçtiğiniz başlığa dokunmamasını ister. |
+
+Başlık hatırlatıcısı yalnızca sohbet kaydında `set_session_title` geçen Claude uygulamalarında çalışır. 0.1.0 sürümünden geçiyorsanız hatırlatıcıyı açmak için `/audra:setup` komutunu yeniden çalıştırın.
 
 Yalnızca Claude ile çalışabilir veya [Codex](skills/plan/references/codex.md), [Antigravity](skills/plan/references/agy.md) ve [Command Code](skills/plan/references/commandcode.md) araçlarından istediklerinizi ekleyebilirsiniz. Audra size sormadan araç kurmaz veya oturum açmaz.
 
@@ -38,7 +41,7 @@ Yalnızca Claude ile çalışabilir veya [Codex](skills/plan/references/codex.md
 
 Ayarlar (`config.json`) ve dersler (`lessons/*.md`) varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz.
 
-Hatırlatıcı, sistemin geçici dizinindeki `audra/` klasörüne zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz.
+Hatırlatıcılar sistemin geçici dizinindeki `audra/` klasörünü kullanır. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz. Ders hatırlatıcısı zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Başlık hatırlatıcısı yalnızca mesaj sayılarını ve oturum ile başlık değiştirme çağrılarının kimliklerine ait özet değerlerini saklar. Mesaj metnini kaydetmez.
 
 Audra kullanım verisi toplamaz. Kontroller bilgisayarınızda çalışır. Harici araçlar kodunuzu, isteklerinizi ve yüklediğiniz dosyaları kendi sağlayıcılarına gönderir. Derslere parola, anahtar veya kişisel bilgi yazmayın.
 

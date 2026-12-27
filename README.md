@@ -24,19 +24,24 @@ If the skill hasn't appeared yet, run `/reload-plugins` and try setup again. Set
 - [`/audra:plan`](skills/plan/SKILL.md) clarifies the goal, lays out the work, chooses models and effort, and leaves the final check to the main session.
 - [`/audra:lessons`](skills/lessons/SKILL.md) searches your own notes when you're stuck and records verified fixes. The notebook starts empty.
 
-All three hooks are optional and stay silent until there's a valid configuration.
+All four hook checks are optional and stay silent until there's a valid configuration.
 
 | Check | When it acts |
 |---|---|
 | Plan gate | Blocks delegation to agents or supported CLIs until the plan skill runs. Run it again after context compaction. |
 | Agent model | Requires an explicit model and blocks forks. Both agent checks exempt web-fetch and claude-code-guide. |
 | Lessons reminder | Suggests a lookup after two failures with the same program or similar error, or four runs of the same shell command, within 30 minutes. |
+| Title reminder | Asks Claude to name the session and check the title every 25 prompts once it detects a rename. Tells Claude to leave titles you chose alone. |
+
+The title reminder works only in Claude apps where the transcript mentions `set_session_title`. If you're upgrading from 0.1.0, run `/audra:setup` again to enable it.
 
 Use Claude alone or opt into [Codex](skills/plan/references/codex.md), [Antigravity](skills/plan/references/agy.md) or [Command Code](skills/plan/references/commandcode.md). Setup won't install tools or sign you in without asking.
 
 ## Data and privacy
 
-Audra keeps `config.json` and `lessons/*.md` in `~/.claude/audra/`. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both. Temporary reminder state contains timestamps and hashes of commands or failures in the system temp directory under `audra/` (override with `AUDRA_STATE`).
+Audra keeps `config.json` and `lessons/*.md` in `~/.claude/audra/`. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both.
+
+Reminders use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. It never saves prompt text.
 
 Audra has no telemetry. Its hooks run locally. External CLIs send your code, prompts and uploaded files to their providers. Keep secrets and personal details out of lessons.
 

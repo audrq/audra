@@ -12,7 +12,7 @@ test("Audra uses the Claude config directory unless AUDRA_HOME is set", () => {
   assert.equal(dataDir({ CLAUDE_CONFIG_DIR: "custom", AUDRA_HOME: "local" }), "local");
 });
 
-test("config requires every switch, known tools and a preference list without duplicates", t => {
+test("config requires the original switches, known tools and a preference list without duplicates", t => {
   const { home, configure } = fixture(t);
   assert.equal(loadConfig(home), null);
   for (const bad of ["{", "null", "[]", "{}", { version: 2 }, { tools: {} },
@@ -29,11 +29,14 @@ test("config requires every switch, known tools and a preference list without du
   assert.deepEqual(loadConfig(home).codePreference, ["agy", "claude"]);
 });
 
-test("missing, invalid and disabled config leave both hooks silent with no state", t => {
+test("missing, invalid and disabled config leave all hooks silent with no state", t => {
   const { state, configure, invoke } = fixture(t);
   for (const config of [undefined, "{", { planGate: 1 },
-    { planGate: false, requireAgentModel: false, lessonsReminder: false }]) {
+    { planGate: false, requireAgentModel: false, lessonsReminder: false, titleReminder: false }]) {
     if (config !== undefined) configure(config);
+    assert.equal(invoke("title-reminder", {
+      hook_event_name: "UserPromptSubmit", session_id: "a", prompt: "hello",
+    }), undefined);
     assert.equal(invoke("plan-gate", {
       hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {},
     }), undefined);
