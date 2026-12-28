@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { HEADINGS, NOTES_HEADING, WORKING_RULES } from "../scripts/project-card.mjs";
+import { root } from "./helpers.mjs";
+import { draft, projects } from "./project-helpers.mjs";
+
+test("a card goes from missing to current to stale", t => {
+  const { repo, run, introduce, git, commit, home } = projects(t);
+  const dir = repo("demo");
+  let result = run("status", "--cwd", dir);
+  assert.equal(result.status, 5);
+  assert.match(result.stdout, /^missing: no card for demo/);
+
+  const file = introduce(dir);
+  assert.equal(path.dirname(file), path.join(home, "projects"));
+  assert.match(path.basename(file), /^demo-[a-f0-9]{8}\.md$/);
+  const card = fs.readFileSync(file, "utf8");
+  assert.match(card, /^---\nproject: demo\n/);
+  assert.match(card, /\ncommit: [a-f0-9]{40}\n/);
+  assert.match(card, /\nmodel: sonnet\n/);
+  assert.ok(card.includes(NOTES_HEADING));
+  result = run("status", "--cwd", dir);
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, "current\n" + file + "\n");
+  assert.equal(git(dir, "status", "--porcelain"), "");
+
+  commit(dir, "AGENTS.md", "New rule\n");
+  result = run("status", "--cwd", dir);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /^stale: CLAUDE\.md, AGENTS\.md or GEMINI\.md changed/);
+});
+
+test("many commits make a card stale", t => {
+  const { repo, run, introduce, git } = projects(t);
+  const dir = repo("busy");
+  introduce(dir);
+  for (let i = 0; i < 101; i++) git(dir, "commit", "-q", "--allow-empty", "-m", "step");
+  assert.match(run("status", "--cwd", dir).stdout, /^stale: 101 commits since the card/);
+});
+
+test("folders outside Git and repositories without commits are handled", t => {
+  const { repo, run, introduce, plain } = projects(t);
+  const outside = plain("notes");
+  assert.equal(run("status", "--cwd", outside).status, 5);
+  assert.equal(run("begin", "--cwd", outside).status, 2);
+  const empty = repo("empty", { commit: false });
+  introduce(empty);
+  assert.match(run("status", "--cwd", empty).stdout, /^current/);
+});
+
+test("a change between begin and save blocks the card and reverts nothing", t => {
+  const { repo, run, begin, git } = projects(t);
+  const dir = repo("moving");
+  const { snapshot, file } = begin(dir);
+  fs.writeFileSync(path.join(dir, "readme.txt"), "edited\n");
+  fs.writeFileSync(path.join(dir, "new.txt"), "new\n");
+  const result = run("save", "--cwd", dir, "--draft", file, "--snapshot", snapshot);
+  assert.equal(result.status, 6);
+  assert.match(result.stderr, /nothing was reverted:\n {2}new\.txt\n {2}readme\.txt/);
+  assert.equal(fs.readFileSync(path.join(dir, "readme.txt"), "utf8"), "edited\n");
+  assert.ok(fs.existsSync(path.join(dir, "new.txt")));
+  assert.equal(run("status", "--cwd", dir).status, 5);
+  assert.equal(git(dir, "stash", "list"), "");
+});
+
+test("a dirty tree can be introduced, but further edits to it are noticed", t => {
+  const { repo, run, begin, introduce } = projects(t);
+  const dirty = name => {
+    const dir = repo(name);
+    fs.writeFileSync(path.join(dir, "readme.txt"), "changed\n");
+    fs.writeFileSync(path.join(dir, "loose.txt"), "one\n");
+    return dir;
+  };
+  introduce(dirty("dirty"));
+  const dir = dirty("dirtier");
+  const { snapshot, file } = begin(dir);
+  fs.writeFileSync(path.join(dir, "loose.txt"), "two\n");
+  const result = run("save", "--cwd", dir, "--draft", file, "--snapshot", snapshot);
+  assert.equal(result.status, 6);
+  assert.match(result.stderr, /loose\.txt/);
+  assert.doesNotMatch(result.stderr, /readme\.txt/);
+});
+
+test("replacing a card needs --refresh and keeps the notes exactly", t => {
+  const { repo, run, begin, introduce } = projects(t);
+  const dir = repo("kept");
+  const file = introduce(dir);
+  assert.equal(run("note", "--cwd", dir, "--text", "- keep tabs").status, 0);
+  assert.match(run("note", "--cwd", dir, "--text", "- keep tabs").stdout, /already has/);
+  fs.appendFileSync(file, "Written by hand.\n\n## My own heading\n\nMore.\n");
+  const notes = text => text.slice(text.indexOf(NOTES_HEADING));
+  const before = notes(fs.readFileSync(file, "utf8"));
+
+  const next = begin(dir, draft("Second purpose") + "\n" + NOTES_HEADING + "\n\n- invented\n");
+  const args = ["save", "--cwd", dir, "--draft", next.file, "--snapshot", next.snapshot];
+  let result = run(...args);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--refresh/);
+  result = run(...args, "--refresh", "--model", "haiku");
+  assert.equal(result.status, 0, result.stderr);
+  const card = fs.readFileSync(file, "utf8");
+  assert.match(card, /Second purpose/);
+  assert.doesNotMatch(card, /invented/);
+  assert.equal(notes(card), before);
+});
+
+test("missing headings and secrets are rejected", t => {
+  const { repo, run, begin, introduce } = projects(t);
+  const dir = repo("careful");
+  const attempt = text => {
+    const { snapshot, file } = begin(dir, text);
+    return run("save", "--cwd", dir, "--draft", file, "--snapshot", snapshot);
+  };
+  assert.match(attempt(draft().replace("## Folders", "## Other")).stderr, /Missing headings: Folders/);
+  const secrets = ["sk-" + "a1".repeat(12), "ghp_" + "b2".repeat(12), "password = '" + "c3".repeat(6) + "'"];
+  for (const secret of secrets) {
+    const result = attempt(draft(secret));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /secret/);
+    assert.ok(!result.stderr.includes(secret));
+  }
+  assert.equal(run("status", "--cwd", dir).status, 5);
+  const file = introduce(dir);
+  const before = fs.readFileSync(file, "utf8");
+  assert.equal(run("note", "--cwd", dir, "--text", secrets[0]).status, 1);
+  assert.equal(run("note", "--cwd", dir, "--text", "two\nlines").status, 2);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("worktrees share a card and same-named repositories don't", t => {
+  const { repo, run, introduce, git, dir } = projects(t);
+  const main = repo("app");
+  const file = introduce(main);
+  const tree = path.join(dir, "app-tree");
+  git(main, "worktree", "add", "-q", tree, "-b", "side");
+  assert.equal(run("status", "--cwd", tree).stdout, "current\n" + file + "\n");
+
+  const other = repo(path.join("elsewhere", "app"));
+  assert.equal(run("status", "--cwd", other).status, 5);
+  assert.notEqual(introduce(other), file);
+
+  const address = owner => "https://example.com/" + owner + "/app.git";
+  const mine = repo("first"), theirs = repo("second"), again = repo("third");
+  git(mine, "remote", "add", "origin", address("alice"));
+  git(theirs, "remote", "add", "origin", address("bob"));
+  git(again, "remote", "add", "origin", "git" + "@example.com:alice/app");
+  const shared = introduce(mine);
+  assert.match(path.basename(shared), /^app-/);
+  assert.equal(run("status", "--cwd", theirs).status, 5);
+  assert.match(run("status", "--cwd", again).stdout, /^current/);
+});
+
+test("credentials in the origin address stay out of the card", t => {
+  const { repo, introduce, git } = projects(t);
+  const dir = repo("private");
+  git(dir, "remote", "add", "origin", "https://someone:hunter2" + "@example.com/a/b.git?key=hunter2");
+  assert.doesNotMatch(fs.readFileSync(introduce(dir), "utf8"), /hunter2|someone/);
+});
+
+test("briefs work with spaces and Turkish characters and stay outside the project", t => {
+  const { repo, run, introduce, dir } = projects(t);
+  const project = repo("Çalışma alanı İçin proje");
+  assert.equal(run("brief", "--cwd", project, "--brief", path.join(project, "readme.txt"),
+    "--out", path.join(dir, "out.md")).status, 5);
+  const card = introduce(project);
+  assert.match(path.basename(card), /^calisma-alani-icin-proje-[a-f0-9]{8}\.md$/);
+  const task = path.join(dir, "görev dosyası.md");
+  fs.writeFileSync(task, "Fix the bug.\n");
+  const out = path.join(dir, "kartlı görev.md");
+  const result = run("brief", "--cwd", project, "--brief", task, "--out", out);
+  assert.equal(result.status, 0, result.stderr);
+  const brief = fs.readFileSync(out, "utf8");
+  assert.match(brief, /^## Project card\n\n## Purpose\n/);
+  assert.match(brief, /## Working rules\n\n- Follow[\s\S]+## Task\n\nFix the bug\.\n$/);
+  const inside = path.join(project, "brief.md");
+  assert.equal(run("brief", "--cwd", project, "--brief", task, "--out", inside).status, 2);
+  assert.ok(!fs.existsSync(inside));
+});
+
+test("bad arguments exit with 2", t => {
+  const { run, repo } = projects(t);
+  const dir = repo("args");
+  for (const args of [[], ["other"], ["status"], ["status", "--cwd"], ["status", "--cwd", dir, "--x"],
+    ["save", "--cwd", dir], ["status", "--cwd", path.join(dir, "none")]]) {
+    assert.equal(run(...args).status, 2, args.join(" "));
+  }
+});
+
+test("the skills match the script's headings and worker rules", () => {
+  const read = name => fs.readFileSync(path.join(root, "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const brief = read("introduce").match(/`{3}text\n([^\x60]+)`{3}/)[1];
+  assert.deepEqual(brief.match(/^## .+$/gm), HEADINGS.map(heading => "## " + heading));
+  const plan = read("plan");
+  for (const rule of WORKING_RULES.slice(-4)) assert.ok(plan.includes("- " + rule), rule);
+});

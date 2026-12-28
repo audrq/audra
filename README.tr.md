@@ -8,7 +8,7 @@ Bir dosyanın yerini bulmakla güvenlik incelemesi yapmak aynı özeni gerektirm
 
 ## Kurulum
 
-Claude Code ve Node.js 18 veya üzeri gerekir. Terminalden `node` komutunu çalıştırabiliyor olmanız yeterli. Ek paket kurmanıza gerek yok. Claude Code'da sırayla şu komutları çalıştırın.
+Claude Code ve Node.js 18 veya üzeri gerekir. Terminalden `node` komutunu çalıştırabiliyor olmanız yeterli. Ek paket kurmanıza gerek yok. Proje kartları için ayrıca Git 2.31 veya üzeri gerekir. Claude Code'da sırayla şu komutları çalıştırın.
 
 ```text
 /plugin marketplace add audrq/audra
@@ -22,9 +22,10 @@ Kurulum komutu henüz görünmüyorsa `/reload-plugins` yazıp tekrar deneyin. A
 
 - [`/audra:setup`](skills/setup/SKILL.md) tercihlerinizi kaydeder. Ayarları değiştirmek veya kontrolleri kapatmak için aynı komutu yeniden çalıştırın.
 - [`/audra:plan`](skills/plan/SKILL.md) isteğinizi netleştirir, işi adımlara böler ve her adım için model ve efor seçer. Son kontrolü ana oturum yapar.
+- [`/audra:introduce`](skills/introduce/SKILL.md) projeyi bir kez okur ve proje kartını kaydeder. Çalışanlar projede değişiklik yapmadan önce bu kartı okur.
 - [`/audra:lessons`](skills/lessons/SKILL.md) bir sorunla karşılaştığınızda kendi notlarınızda arama yapar ve işe yaradığı doğrulanan çözümleri kaydeder. Defter başlangıçta boştur.
 
-Dört otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez.
+Beş otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez.
 
 | Kontrol | Ne zaman devreye girer? |
 |---|---|
@@ -32,18 +33,25 @@ Dört otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir ya
 | Model seçimi | Alt ajan için açıkça model seçilmesini ister ve `fork` çağrılarını engeller. İlk iki kontrol `web-fetch` ve `claude-code-guide` için geçerli değildir. |
 | Ders hatırlatıcısı | 30 dakika içinde aynı program iki kez hata verirse, benzer bir hata tekrarlanırsa veya aynı terminal komutu dört kez çalışırsa deftere bakmayı önerir. |
 | Başlık hatırlatıcısı | Claude'a sohbete başlık vermesini hatırlatır. Başlığı fark ettikten sonra her 25 mesajda bir hâlâ uygun olup olmadığını sorar. Sizin seçtiğiniz başlığa dokunmamasını ister. |
+| Proje kartı | Git projesinde, kart oluşturulup göreve eklenene kadar dosya değiştirebilen alt ajanları ve Codex, Antigravity, Command Code veya `claude -p` çağrılarını engeller. Salt okunur ajanlar ile Codex'in salt okunur, inceleme ve sürdürme çalışmaları geçer. |
 
-Başlık hatırlatıcısı yalnızca sohbet kaydında `set_session_title` geçen Claude uygulamalarında çalışır. 0.1.0 sürümünden geçiyorsanız hatırlatıcıyı açmak için `/audra:setup` komutunu yeniden çalıştırın.
+Başlık hatırlatıcısı yalnızca sohbet kaydında `set_session_title` geçen Claude uygulamalarında çalışır. 0.1.0 sürümünden geçiyorsanız hatırlatıcıyı açmak için `/audra:setup` komutunu yeniden çalıştırın. 0.2 sürümünden geçerken proje kartları için de aynısı geçerlidir.
 
 Yalnızca Claude ile çalışabilir veya [Codex](skills/plan/references/codex.md), [Antigravity](skills/plan/references/agy.md) ve [Command Code](skills/plan/references/commandcode.md) araçlarından istediklerinizi ekleyebilirsiniz. Audra size sormadan araç kurmaz veya oturum açmaz.
 
+## Proje kartları
+
+Kartta projenin amacı, klasör yapısı, kod biçimi, kuralları, test komutları ve dokunulmaması gerekenler yer alır. Sonunda da sizin kararlarınız ve öğrendikleriniz bulunur. Kart yenilenince bu son bölüm korunur. 100'den fazla commit biriktiğinde veya `CLAUDE.md`, `AGENTS.md` ya da `GEMINI.md` değiştiğinde kart eskimiş sayılır.
+
+Kartlar yalnızca sizin bilgisayarınızda durur. Audra onları projenize yazmaz. Göreve eklenen kart, görevi hangi model yürütüyorsa ona gider. Harici sağlayıcılar da buna dahildir.
+
 ## Veriler ve gizlilik
 
-Ayarlar (`config.json`) ve dersler (`lessons/*.md`) varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz.
+Ayarlar (`config.json`), dersler (`lessons/*.md`) ve kartlar (`projects/*.md`) varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz.
 
 Hatırlatıcılar sistemin geçici dizinindeki `audra/` klasörünü kullanır. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz. Ders hatırlatıcısı zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Başlık hatırlatıcısı yalnızca mesaj sayılarını ve oturum ile başlık değiştirme çağrılarının kimliklerine ait özet değerlerini saklar. Mesaj metnini kaydetmez.
 
-Audra kullanım verisi toplamaz. Kontroller bilgisayarınızda çalışır. Harici araçlar kodunuzu, isteklerinizi ve yüklediğiniz dosyaları kendi sağlayıcılarına gönderir. Derslere parola, anahtar veya kişisel bilgi yazmayın.
+Audra kullanım verisi toplamaz. Kontroller bilgisayarınızda çalışır. Harici araçlar kodunuzu, isteklerinizi ve yüklediğiniz dosyaları kendi sağlayıcılarına gönderir. Derslere ve kartlara parola, anahtar veya kişisel bilgi yazmayın.
 
 ## Güncelleme ve kaldırma
 
@@ -54,7 +62,7 @@ claude plugin update audra@audra
 claude plugin uninstall audra@audra
 ```
 
-Güncelleme veya kaldırma sırasında ayarlarınız ve dersleriniz korunur. Artık ihtiyacınız yoksa veri klasörünü ayrıca silebilirsiniz.
+Güncelleme veya kaldırma sırasında ayarlarınız, dersleriniz ve kartlarınız korunur. Artık ihtiyacınız yoksa veri klasörünü ayrıca silebilirsiniz.
 
 ## Sınırlar ve teşekkür
 

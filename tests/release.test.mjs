@@ -32,31 +32,31 @@ test("the package, plugin and marketplace describe the same release", () => {
 test("each event runs exactly the intended Node hook", () => {
   const expected = {
     UserPromptSubmit: ["", "title-reminder"],
-    PreToolUse: ["Agent|Bash|PowerShell", "plan-gate"],
+    PreToolUse: ["Agent|Bash|PowerShell", "plan-gate", "card-gate"],
     PostToolUseFailure: ["", "lessons-reminder"],
     PostToolUse: ["Bash|PowerShell", "lessons-reminder"],
   };
   const { hooks } = json("hooks/hooks.json");
   assert.deepEqual(Object.keys(hooks).sort(), Object.keys(expected).sort());
-  for (const [event, [matcher, script]] of Object.entries(expected)) {
-    const file = "hooks/" + script + ".mjs";
-    assert.deepEqual(hooks[event], [{ matcher, hooks: [{
+  for (const [event, [matcher, ...scripts]] of Object.entries(expected)) {
+    const paths = scripts.map(script => "hooks/" + script + ".mjs");
+    assert.deepEqual(hooks[event], [{ matcher, hooks: paths.map(file => ({
       type: "command", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/" + file], timeout: 10,
-    }] }]);
-    assert.ok(fs.statSync(path.join(root, file)).isFile());
+    })) }]);
+    for (const file of paths) assert.ok(fs.statSync(path.join(root, file)).isFile());
   }
 });
 
 test("manifest commands run from a clean directory with spaces before and after setup", t => {
   const { dir, env } = fixture(t);
   const plugin = path.join(dir, "plugin cache", "audra");
-  fs.cpSync(path.join(root, "hooks"), path.join(plugin, "hooks"), { recursive: true });
+  for (const part of ["hooks", "scripts"]) fs.cpSync(path.join(root, part), path.join(plugin, part), { recursive: true });
   env.AUDRA_HOME = path.join(dir, "custom home");
   const { hooks } = json("hooks/hooks.json");
-  function run(event, tool_name, error) {
-    const [{ command, args }] = hooks[event][0].hooks;
+  function run(event, tool_name, error, hook = 0) {
+    const { command, args } = hooks[event][0].hooks[hook];
     const input = JSON.stringify({
-      hook_event_name: event, session_id: "clean", tool_name, tool_input: { command: "git status" }, error,
+      hook_event_name: event, session_id: "clean", cwd: dir, tool_name, tool_input: { command: "git status" }, error,
     });
     const output = execFileSync(command, args.map(arg => arg.replace("${CLAUDE_PLUGIN_ROOT}", plugin)), {
       cwd: dir, env, input, encoding: "utf8", timeout: 10000,
@@ -64,6 +64,7 @@ test("manifest commands run from a clean directory with spaces before and after 
     return output && JSON.parse(output).hookSpecificOutput;
   }
   assert.equal(run("PreToolUse", "Agent"), "");
+  assert.equal(run("PreToolUse", "Agent", undefined, 1), "");
   assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
   assert.equal(run("PostToolUse", "Bash"), "");
   assert.ok(!fs.existsSync(env.AUDRA_STATE));
@@ -73,13 +74,17 @@ test("manifest commands run from a clean directory with spaces before and after 
   fs.mkdirSync(path.join(env.AUDRA_HOME, "lessons"), { recursive: true });
   fs.writeFileSync(path.join(env.AUDRA_HOME, "config.json"), example);
   assert.equal(run("PreToolUse", "Agent").permissionDecision, "deny");
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  assert.match(run("PreToolUse", "Agent", undefined, 1).permissionDecisionReason, /audra:introduce/);
   assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
   assert.match(run("PostToolUseFailure", "Read", "missing").additionalContext, /audra:lessons/);
 });
 
 test("skills have matching frontmatter and concise descriptions", () => {
   const skills = files.filter(file => file.endsWith("/SKILL.md"));
-  assert.deepEqual(skills.sort(), ["skills/lessons/SKILL.md", "skills/plan/SKILL.md", "skills/setup/SKILL.md"]);
+  assert.deepEqual(skills.sort(), [
+    "skills/introduce/SKILL.md", "skills/lessons/SKILL.md", "skills/plan/SKILL.md", "skills/setup/SKILL.md",
+  ]);
   for (const file of skills) {
     const front = read(file).replace(/\r\n/g, "\n").match(/^---\n([\s\S]+?)\n---\n/)?.[1];
     assert.ok(front, file);

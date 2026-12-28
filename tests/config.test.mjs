@@ -32,7 +32,8 @@ test("config requires the original switches, known tools and a preference list w
 test("missing, invalid and disabled config leave all hooks silent with no state", t => {
   const { state, configure, invoke } = fixture(t);
   for (const config of [undefined, "{", { planGate: 1 },
-    { planGate: false, requireAgentModel: false, lessonsReminder: false, titleReminder: false }]) {
+    { planGate: false, requireAgentModel: false, lessonsReminder: false, titleReminder: false,
+      projectCards: false }]) {
     if (config !== undefined) configure(config);
     assert.equal(invoke("title-reminder", {
       hook_event_name: "UserPromptSubmit", session_id: "a", prompt: "hello",
@@ -42,6 +43,9 @@ test("missing, invalid and disabled config leave all hooks silent with no state"
     }), undefined);
     assert.equal(invoke("lessons-reminder", {
       hook_event_name: "PostToolUseFailure", session_id: "a", tool_name: "Read", error: "missing",
+    }), undefined);
+    assert.equal(invoke("card-gate", {
+      hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {}, cwd: process.cwd(),
     }), undefined);
     assert.equal(existsSync(state), false);
   }

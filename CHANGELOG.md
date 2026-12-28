@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Added `/audra:introduce`, which writes a project card that workers read before they change a project. Cards stay in your Audra data directory.
+- Added an optional card check that blocks writing delegations until the project has a card and the task includes it.
+- The planning skill now shows a task list with the model and effort for each task. Task names use `<task> - <model>, <effort> effort`.
+- Upgrading? Your settings still work. Run `/audra:setup` again to enable project cards.
+
 ## 0.2.1
 
 - Workers now report only when they finish or get stuck, which saves tokens. They settle minor choices themselves and list them in a short final report.

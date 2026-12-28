@@ -42,7 +42,7 @@ const KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", 
 const AGY_FLAGS = new Set(["-p", "--print", "--prompt", "-i", "--prompt-interactive"]);
 const CMDC_FLAGS = new Set(["-p", "--print", "--prompt", "--yolo", "--cloud"]);
 const CMDC_PROGS = new Set(["commandcode", "command-code", "cmdc", "cmd"]);
-const CODEX_VAL_FLAGS = new Set([
+export const CODEX_VAL_FLAGS = new Set([
   "-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env",
   "--env", "-i", "--image", "-m", "--model", "--local-provider", "-p", "--profile",
   "-s", "--sandbox", "-C", "--cd", "--add-dir", "-a", "--ask-for-approval",
@@ -360,13 +360,19 @@ function isCodexDelegation(args) {
   return false;
 }
 
-function evalCommandRest(rest, depth) {
-  if (rest.length === 0) return false;
-  if (rest.length === 1) return checkCommand(rest[0], depth + 1);
-  return checkTokens(rest, depth + 1) || checkCommand(rest.join(" "), depth + 1);
+export function delegates(prog, args) {
+  if (prog === "codex") return isCodexDelegation(args);
+  if (prog === "agy") return !hasHelpFlag(args) && hasFlag(args, AGY_FLAGS);
+  return CMDC_PROGS.has(prog) && !hasHelpFlag(args) && hasFlag(args, CMDC_FLAGS);
 }
 
-function checkTokens(tokens, depth) {
+function evalCommandRest(rest, depth, match) {
+  if (rest.length === 0) return false;
+  if (rest.length === 1) return checkCommand(rest[0], depth + 1, match);
+  return checkTokens(rest, depth + 1, match) || checkCommand(rest.join(" "), depth + 1, match);
+}
+
+function checkTokens(tokens, depth, match) {
   if (depth > 3 || tokens.length === 0) return false;
 
   let i = 0;
@@ -483,7 +489,7 @@ function checkTokens(tokens, depth) {
         break;
       }
       if (/^@openai\/codex@[^/\\]+$/.test(tokens[i])) {
-        return isCodexDelegation(tokens.slice(i + 1));
+        return match("codex", tokens.slice(i + 1));
       }
       continue;
     }
@@ -495,22 +501,13 @@ function checkTokens(tokens, depth) {
   const prog = programName(tokens[i]);
   const args = tokens.slice(i + 1);
 
-  if (prog === "codex") return isCodexDelegation(args);
-
-  if (prog === "agy") {
-    return !hasHelpFlag(args) && hasFlag(args, AGY_FLAGS);
-  }
-
-  if (CMDC_PROGS.has(prog)) {
-    if (prog === "cmd") {
-      // Inspect the command passed to cmd /c.
-      for (let j = 0; j < args.length; j++) {
-        const a = args[j].toLowerCase();
-        if (a === "/c") return evalCommandRest(args.slice(j + 1), depth);
-        if (!a.startsWith("/")) break;
-      }
+  if (prog === "cmd") {
+    // Inspect the command passed to cmd /c.
+    for (let j = 0; j < args.length; j++) {
+      const a = args[j].toLowerCase();
+      if (a === "/c") return evalCommandRest(args.slice(j + 1), depth, match);
+      if (!a.startsWith("/")) break;
     }
-    return !hasHelpFlag(args) && hasFlag(args, CMDC_FLAGS);
   }
 
   if (prog === "bash" || prog === "sh") {
@@ -522,7 +519,7 @@ function checkTokens(tokens, depth) {
       if (/^-[a-z]*c[a-z]*$/i.test(a)) {
         let next = j + 1;
         if (args[next] === "--") next++;
-        return next < args.length && checkCommand(args[next], depth + 1);
+        return next < args.length && checkCommand(args[next], depth + 1, match);
       }
       if (!a.startsWith("-") && !a.startsWith("+")) break;
     }
@@ -536,32 +533,37 @@ function checkTokens(tokens, depth) {
       if (low === "-f" || low === "-file") return false;
       if (PS_VAL_FLAGS.has(low)) { j++; continue; }
       if (/^-c(o(m(m(a(n(d)?)?)?)?)?)?$/.test(low)) {
-        return evalCommandRest(args.slice(j + 1), depth);
+        return evalCommandRest(args.slice(j + 1), depth, match);
       }
       if (!low.startsWith("-")) break;
     }
     return false;
   }
 
-  return false;
+  return match(prog, args);
 }
 
-function checkCommand(command, depth) {
+function checkCommand(command, depth, match) {
   if (depth > 3 || typeof command !== "string" || !command.trim()) return false;
   const cleaned = preprocess(command);
   const { segments, subshells } = splitSimpleCommands(cleaned);
 
   for (const seg of segments) {
-    if (checkTokens(tokenize(seg), depth)) return true;
+    if (checkTokens(tokenize(seg), depth, match)) return true;
   }
   for (const sub of subshells) {
-    if (checkCommand(sub, depth + 1)) return true;
+    if (checkCommand(sub, depth + 1, match)) return true;
   }
   return false;
 }
 
+// Unwraps shells and wrappers, then offers each program and its arguments to match until one is accepted.
+export function findCommand(command, match) {
+  return checkCommand(command, 0, match);
+}
+
 export function isDelegation(command) {
-  return checkCommand(command, 0);
+  return findCommand(command, delegates);
 }
 
 function deny(permissionDecisionReason) {

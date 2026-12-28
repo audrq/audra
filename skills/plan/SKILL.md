@@ -59,9 +59,26 @@ Choose the lowest effort likely to get it right the first time. The table gives 
 
 Map these levels to what the selected model supports. If insufficient effort caused a failure, retry one supported level higher. Never repeat the same attempt at the same effort. If already at the limit, revisit the approach or worker.
 
-Set the Agent `model` explicitly. Avoid `fork`, which inherits the main model. Name each task **after** choosing the model and effort, using `[Label] Task · model-effort`. Pick a label such as `[Design]`, `[Security]`, `[Fix]` or `[Test]`. Use the Agent `description` or Command Code `-n`. For agy and Codex, use the name in your progress report.
+A model choice written for this project, in its rule files or project card, comes before the general `codePreference`. It never enables a tool the user left off.
 
-Check the agent's recorded model or the CLI invocation and result. Update the name if the worker changes. If you can't verify the model, say so. Omit effort if it wasn't set. Never copy a model ID from an example or previous task.
+Set the Agent `model` explicitly. Avoid `fork`, which inherits the main model. Name each task **after** choosing the model and effort, using `<task> - <model>, <effort> effort`. Omit the effort part if none was set.
+
+## Show the task list
+
+Before any work starts, show the user every task on its own line in that format. When a task, model or effort changes, write the changed line again with the reason. When the work is done, repeat the list with the models actually used.
+
+Use the same name for the Agent `description`, the Command Code `-n` value and the `description` of a background command, written in the user's language.
+
+Check the agent's recorded model or the CLI invocation and result. If you can't verify the model, say so. Never copy a model ID from an example or previous task.
+
+## Attach the project card
+
+If `projectCards` is `true` and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and read-only reviews don't need a card.
+
+1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/project-card.mjs" status --cwd "<project>"`. If that path doesn't resolve, the script is at `../../scripts/project-card.mjs` relative to this skill's folder.
+2. If the card is `missing` or `stale`, run [introduce](../introduce/SKILL.md) first.
+3. For an Agent, put the card path that `status` printed in the prompt and tell the agent to read it first. Include the worker rules below.
+4. For an external CLI, run the script with `brief --cwd "<project>" --brief <task.md> --out <file>` and pass that file. It holds the card, the working rules and the task. Keep it outside the project.
 
 ## Keep worker messages to a minimum
 

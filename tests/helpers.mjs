@@ -13,6 +13,7 @@ export const defaults = {
   requireAgentModel: true,
   lessonsReminder: true,
   titleReminder: true,
+  projectCards: true,
 };
 
 export function fixture(t) {

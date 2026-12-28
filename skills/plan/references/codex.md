@@ -16,6 +16,7 @@ In PowerShell, pipe the text instead.
 Get-Content -Raw -Encoding UTF8 brief.md | codex exec -m <model> --effort <level> -s read-only -C "<folder>" -o "<result.txt>" -
 ```
 
+- With project cards on, feed the file written by `project-card.mjs brief` in place of `brief.md` when Codex may write.
 - Use `read-only` for review and analysis. For authorized edits, change the sandbox to `-s workspace-write`. Leave commits and pushes to the main session under the user's rules.
 - Set both model and effort explicitly. Choose a supported level from `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. Reserve the highest settings for a last resort.
 - When passing the prompt as an argument, close stdin (`</dev/null` in Bash) so the process doesn't wait for input.
