@@ -63,6 +63,17 @@ Set the Agent `model` explicitly. Avoid `fork`, which inherits the main model. N
 
 Check the agent's recorded model or the CLI invocation and result. Update the name if the worker changes. If you can't verify the model, say so. Omit effort if it wasn't set. Never copy a model ID from an example or previous task.
 
+## Keep worker messages to a minimum
+
+Every exchange costs tokens. Write a complete brief up front and include these rules in it:
+
+- Report only when the work is done or you hit a blocker you can't resolve. Skip progress updates.
+- For a minor ambiguity, choose the option that best fits the project, continue and mention the choice in the final report.
+- Stop and ask before a decision that would change the direction of the work, a step that risks data loss or security, or anything that needs permission.
+- Keep the final report short. Cover what changed, test results, decisions made and open issues. Leave out code and log dumps.
+
+Wait for the completion notice instead of asking a running worker for status. Combine corrections into one message.
+
 ## Run independent work in parallel
 
 Map dependencies and write targets first. Parallelize only when neither task needs the other's result and the files don't overlap. Put each concurrent writer on its own branch in a separate Git worktree. Give it a narrow brief, file boundaries and verification steps. Keep shared-file edits in the main session. Work sequentially if isolation is unavailable or dependencies are unclear.

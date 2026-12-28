@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Workers now report only when they finish or get stuck, which saves tokens. They settle minor choices themselves and list them in a short final report.
+
 ## 0.2.0
 
 - Added an optional session title reminder for Claude apps that support `set_session_title`.
