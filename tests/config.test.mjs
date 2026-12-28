@@ -25,6 +25,12 @@ test("config requires the original switches, known tools and a preference list w
   }
   configure("\uFEFF" + JSON.stringify(defaults));
   assert.deepEqual(loadConfig(home), defaults);
+  configure({ quotaCheck: undefined });
+  assert.equal(loadConfig(home)?.quotaCheck, undefined);
+  for (const quotaCheck of [null, "true", 1]) {
+    configure({ quotaCheck });
+    assert.equal(loadConfig(home), null);
+  }
   configure({ tools: { ...defaults.tools, agy: true }, codePreference: ["agy", "claude"] });
   assert.deepEqual(loadConfig(home).codePreference, ["agy", "claude"]);
 });
@@ -33,7 +39,7 @@ test("missing, invalid and disabled config leave all hooks silent with no state"
   const { state, configure, invoke } = fixture(t);
   for (const config of [undefined, "{", { planGate: 1 },
     { planGate: false, requireAgentModel: false, lessonsReminder: false, titleReminder: false,
-      projectCards: false }]) {
+      projectCards: false, quotaCheck: false }]) {
     if (config !== undefined) configure(config);
     assert.equal(invoke("title-reminder", {
       hook_event_name: "UserPromptSubmit", session_id: "a", prompt: "hello",
@@ -46,6 +52,9 @@ test("missing, invalid and disabled config leave all hooks silent with no state"
     }), undefined);
     assert.equal(invoke("card-gate", {
       hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {}, cwd: process.cwd(),
+    }), undefined);
+    assert.equal(invoke("quota-gate", {
+      hook_event_name: "PreToolUse", session_id: "a", tool_name: "Agent", tool_input: {},
     }), undefined);
     assert.equal(existsSync(state), false);
   }

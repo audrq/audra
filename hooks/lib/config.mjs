@@ -14,7 +14,7 @@ function valid(config) {
   if (!tools.every(key => typeof config.tools?.[key] === "boolean")) return false;
   if (!switches.every(key => typeof config[key] === "boolean")) return false;
   // Added after 0.1.0, so older files may not have them. A missing switch is off.
-  if (["titleReminder", "projectCards"].some(key => key in config && typeof config[key] !== "boolean")) return false;
+  if (["titleReminder", "projectCards", "quotaCheck"].some(key => key in config && typeof config[key] !== "boolean")) return false;
 
   const order = config.codePreference;
   return Array.isArray(order) && new Set(order).size === order.length &&

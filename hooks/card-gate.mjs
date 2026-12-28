@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CARD_SECTION, cardPath, findProject, inside } from "../scripts/project-card.mjs";
-import { CODEX_VAL_FLAGS, delegates, findCommand } from "./plan-gate.mjs";
+import { CODEX_VAL_FLAGS, delegates, findCommand, isClaudePrint } from "./plan-gate.mjs";
 import { runHook } from "./lib/run.mjs";
 
 const READ_ONLY_AGENTS = new Set(["Explore", "Plan", "claude-code-guide", "statusline-setup", "web-fetch"]);
@@ -65,12 +65,7 @@ function exemptCodex(args) {
 }
 
 function writes(prog, args) {
-  if (prog === "claude") {
-    // After "--", words such as -h belong to the prompt.
-    const end = args.indexOf("--");
-    const flags = end < 0 ? args : args.slice(0, end);
-    return flags.some(a => a === "-p" || a === "--print") && !flags.some(a => a === "-h" || a === "--help");
-  }
+  if (prog === "claude") return isClaudePrint(args);
   return delegates(prog, args) && !(prog === "codex" && exemptCodex(args));
 }
 

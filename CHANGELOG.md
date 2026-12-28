@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Added `scripts/quota.mjs` to check remaining capacity across enabled tools in parallel, with `LOW` markers and `--json` output.
+- Added an optional quota check hook that requires running `scripts/quota.mjs` on its own within the last 30 minutes before delegating.
+- Updated `/audra:plan` to check remaining capacity before distributing work, skip `LOW` tools in favor of the next suitable enabled tool, and report the earliest reset time when none have capacity left.
+- Upgrading from 0.3? Your settings still work. Run `/audra:setup` again to enable the quota check.
+
 ## 0.3.0
 
 - Added `/audra:introduce`, which writes a project card that workers read before they change a project. Cards stay in your Audra data directory.

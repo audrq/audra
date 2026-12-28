@@ -1,6 +1,6 @@
 # Command Code
 
-Use `commandcode` or `cmdc`. Run `commandcode --list-models` for available model IDs and `commandcode status` for account status. Check available quota before a large task. If you can't see remaining capacity, treat it as unknown.
+Use `commandcode` or `cmdc`. Run `commandcode --list-models` for available model IDs and `commandcode status` for account status. Command Code has no readable quota command, so `scripts/quota.mjs` reports it as `unavailable`. Treat its remaining capacity as unknown and never guess.
 
 Run a single prompt from the intended working directory.
 

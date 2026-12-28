@@ -45,7 +45,18 @@ Classify the work itself. For example, split a sign-in screen into layout and se
 | Routine batch edits | Haiku or Sonnet | Command Code or Gemini Neon | medium |
 | Final check | Main session | Main session | — |
 
-Read the relevant guide before calling [Codex](references/codex.md), [Antigravity](references/agy.md) or [Command Code](references/commandcode.md). Check available quota before distributing a large job. Quality comes first. Among equally capable options that fit the user's preferences, balance remaining capacity and cost. Avoid repeated cheap attempts that use more quota overall.
+Read the relevant guide before calling [Codex](references/codex.md), [Antigravity](references/agy.md) or [Command Code](references/commandcode.md). Quality comes first. Among equally capable options that fit the user's preferences, balance remaining capacity and cost. Avoid repeated cheap attempts that use more capacity overall.
+
+## Check remaining quota
+
+Before distributing work, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/quota.mjs"` as its own **separate** command (never combined with a delegation command). If that path doesn't resolve, the script is at `../../scripts/quota.mjs` relative to this skill's folder.
+
+- Keep the user's configured preference order, but don't assign new work to a tool marked `LOW`; move to the next suitable enabled tool instead.
+- When distributing multiple tasks, split them across suitable enabled tools according to their remaining capacity.
+- If no suitable enabled tool has remaining capacity, stop and tell the user the earliest reset time shown.
+- If a tool reports `unavailable`, never guess its remaining capacity.
+- When remaining capacity changes the chosen tool, note the reason on that line in the task list.
+- Checking remaining capacity never grants permission to send data to another tool that the user hasn't enabled or approved.
 
 ## Choose effort, then name the task
 

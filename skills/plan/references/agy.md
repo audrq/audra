@@ -1,6 +1,6 @@
 # Antigravity CLI (agy)
 
-Run `agy models` to list the current IDs and `agy usage` to check quota. Effort is part of the model name. Select an available suffix such as `-low`, `-medium`, `-high` or `-xhigh`. Consider Gemini Neon for code, design and general work, or Helium for fast batch tasks.
+Run `agy models` to list the current IDs and `agy usage` to check remaining capacity. When `agy` is enabled, `scripts/quota.mjs` reads `agy usage` for both Antigravity (Gemini) and Antigravity (Claude and GPT). Effort is part of the model name. Select an available suffix such as `-low`, `-medium`, `-high` or `-xhigh`. Consider Gemini Neon for code, design and general work, or Helium for fast batch tasks.
 
 Run one prompt from the intended working directory.
 

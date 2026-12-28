@@ -25,7 +25,7 @@ If the skill hasn't appeared yet, run `/reload-plugins` and try setup again. Set
 - [`/audra:introduce`](skills/introduce/SKILL.md) reads a project once and saves a project card. Workers read it before they change the project.
 - [`/audra:lessons`](skills/lessons/SKILL.md) searches your own notes when you're stuck and records verified fixes. The notebook starts empty.
 
-All five hook checks are optional and stay silent until there's a valid configuration.
+All six hook checks are optional and stay silent until there's a valid configuration.
 
 | Check | When it acts |
 |---|---|
@@ -34,8 +34,9 @@ All five hook checks are optional and stay silent until there's a valid configur
 | Lessons reminder | Suggests a lookup after two failures with the same program or similar error, or four runs of the same shell command, within 30 minutes. |
 | Title reminder | Asks Claude to name the session and check the title every 25 prompts once it detects a rename. Tells Claude to leave titles you chose alone. |
 | Project cards | In a Git project, blocks writing agents and Codex, Antigravity, Command Code or `claude -p` calls until the project has a card and the task includes it. Read-only agents and Codex read-only, review and resume runs pass. The other CLIs need the card even for a review. |
+| Quota check | Blocks delegation to agents or supported CLIs until `scripts/quota.mjs` has run on its own in the last 30 minutes. Exempts `web-fetch`, `claude-code-guide` and `statusline-setup`. |
 
-The title reminder works only in Claude apps where the transcript mentions `set_session_title`. If you're upgrading from 0.1.0, run `/audra:setup` again to enable it. The same applies to project cards when upgrading from 0.2.
+The title reminder works only in Claude apps where the transcript mentions `set_session_title`. If you're upgrading from 0.1.0, run `/audra:setup` again to enable it. The same applies to project cards when upgrading from 0.2 and to quota check when upgrading from 0.3.
 
 Use Claude alone or opt into [Codex](skills/plan/references/codex.md), [Antigravity](skills/plan/references/agy.md) or [Command Code](skills/plan/references/commandcode.md). Setup won't install tools or sign you in without asking.
 
@@ -49,7 +50,7 @@ Cards stay on your computer. Audra never writes them into your project. A card a
 
 Audra keeps `config.json`, `lessons/*.md` and `projects/*.md` in `~/.claude/audra/`. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both.
 
-Reminders use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. It never saves prompt text.
+Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. It never saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
 
 Audra has no telemetry. Its hooks run locally. External CLIs send your code, prompts and uploaded files to their providers. Keep secrets and personal details out of lessons and cards.
 

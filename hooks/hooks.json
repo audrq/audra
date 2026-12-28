@@ -34,6 +34,14 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/card-gate.mjs"
             ],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/quota-gate.mjs"
+            ],
+            "timeout": 10
           }
         ]
       }

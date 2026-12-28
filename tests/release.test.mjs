@@ -32,7 +32,7 @@ test("the package, plugin and marketplace describe the same release", () => {
 test("each event runs exactly the intended Node hook", () => {
   const expected = {
     UserPromptSubmit: ["", "title-reminder"],
-    PreToolUse: ["Agent|Bash|PowerShell", "plan-gate", "card-gate"],
+    PreToolUse: ["Agent|Bash|PowerShell", "plan-gate", "card-gate", "quota-gate"],
     PostToolUseFailure: ["", "lessons-reminder"],
     PostToolUse: ["Bash|PowerShell", "lessons-reminder"],
   };
@@ -65,6 +65,7 @@ test("manifest commands run from a clean directory with spaces before and after 
   }
   assert.equal(run("PreToolUse", "Agent"), "");
   assert.equal(run("PreToolUse", "Agent", undefined, 1), "");
+  assert.equal(run("PreToolUse", "Agent", undefined, 2), "");
   assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
   assert.equal(run("PostToolUse", "Bash"), "");
   assert.ok(!fs.existsSync(env.AUDRA_STATE));
@@ -76,6 +77,7 @@ test("manifest commands run from a clean directory with spaces before and after 
   assert.equal(run("PreToolUse", "Agent").permissionDecision, "deny");
   execFileSync("git", ["init", "-q"], { cwd: dir });
   assert.match(run("PreToolUse", "Agent", undefined, 1).permissionDecisionReason, /audra:introduce/);
+  assert.match(run("PreToolUse", "Agent", undefined, 2).permissionDecisionReason, /quota\.mjs"/);
   assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
   assert.match(run("PostToolUseFailure", "Read", "missing").additionalContext, /audra:lessons/);
 });

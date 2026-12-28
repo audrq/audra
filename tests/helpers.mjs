@@ -14,6 +14,7 @@ export const defaults = {
   lessonsReminder: true,
   titleReminder: true,
   projectCards: true,
+  quotaCheck: true,
 };
 
 export function fixture(t) {

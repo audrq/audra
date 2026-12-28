@@ -44,9 +44,16 @@ test("read-only work, ordinary commands and subagent calls pass", t => {
   }
   for (const command of ["codex exec -s read-only x", "codex --sandbox=read-only exec x", "codex review",
     "codex exec review x", "codex exec resume --last x", "codex resume", "codex exec --help", "claude --version",
-    "claude plugin validate .", "claude -h -p x", "agy models", "git status", 'echo "claude -p x"']) {
+    "claude plugin validate .", "claude -h -p x", 'claude -p "/usage"', "claude --print /usage",
+    'claude -p "/usage" 2>&1 | head -12', 'claude -p "/usage" > out.txt 2>/dev/null </dev/null',
+    "claude -p -- /usage", 'bash -c \'claude -p "/usage"\'', "agy models", "git status", 'echo "claude -p x"']) {
     assert.equal(bash(command), undefined, command);
   }
+  assert.match(bash('claude -p "/usage and fix"'), /\/audra:introduce/);
+  assert.match(bash('claude -p "/usage" "extra"'), /\/audra:introduce/);
+  assert.match(bash('claude -p "/usage" < task.md'), /\/audra:introduce/);
+  assert.match(bash('claude -p "fix it" 2>&1'), /\/audra:introduce/);
+  assert.match(bash("echo fix | claude -p"), /\/audra:introduce/);
   assert.equal(call("Agent", {}, { agent_id: "sub" }), undefined);
   assert.equal(bash("codex exec x", { agent_id: "sub" }), undefined);
 });

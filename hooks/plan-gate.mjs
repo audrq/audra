@@ -362,6 +362,32 @@ function isCodexDelegation(args) {
   return false;
 }
 
+// Drops output redirections and empty stdin, which aren't part of the prompt.
+function withoutRedirects(args) {
+  const kept = [];
+  for (let i = 0; i < args.length; i++) {
+    if (/^(?:\d*|&)>>?$/.test(args[i])) i++;
+    else if (args[i] === "<" && /^(?:\/dev\/null|nul)$/i.test(args[i + 1] ?? "")) i++;
+    else if (!/^(?:\d*|&)>>?./.test(args[i]) && !/^<(?:\/dev\/null|nul)$/i.test(args[i])) kept.push(args[i]);
+  }
+  return kept;
+}
+
+export function isClaudePrint(args) {
+  // After "--", words such as -h belong to the prompt.
+  const end = args.indexOf("--");
+  const flags = end < 0 ? args : args.slice(0, end);
+  if (!flags.some(a => a === "-p" || a === "--print") || flags.some(a => a === "-h" || a === "--help")) {
+    return false;
+  }
+  // A print call whose exact prompt is "/usage" only reads usage.
+  const positional = [
+    ...withoutRedirects(flags).filter(a => !a.startsWith("-")),
+    ...(end < 0 ? [] : withoutRedirects(args.slice(end + 1))),
+  ];
+  return !(positional.length === 1 && positional[0].trim() === "/usage");
+}
+
 export function delegates(prog, args) {
   if (prog === "codex") return isCodexDelegation(args);
   if (prog === "agy") return !hasHelpFlag(args) && hasFlag(args, AGY_FLAGS);

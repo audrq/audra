@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { audraLoaded, isDelegation } from "../hooks/plan-gate.mjs";
+import { audraLoaded, isClaudePrint, isDelegation } from "../hooks/plan-gate.mjs";
 import { fixture } from "./helpers.mjs";
 
 test("recognizes delegation across shells, wrappers and command substitutions", () => {
@@ -41,9 +41,19 @@ test("ignores CLI discovery, help, shell data and mentions in other commands", (
     'codex', 'codex --search', 'codex --model=X', 'codex -m X -c a=b', 'codex --model=X login',
     'codex -h', 'codex exec --help', 'codex -V', 'codex review --version', 'npx -y @openai/codex@latest login',
     'npm install -g @openai/codex', 'echo "codex exec"', 'grep codex exec file', 'which codex',
+    'claude -p "/usage"', 'claude --print /usage', 'claude -p -- "/usage"', 'claude -p "fix it"',
     ...subcommands.split(" ").map(x => "codex " + x + " exec"),
     ...flags.split(" ").map(x => "codex " + x + " X resume"),
   ]) assert.equal(isDelegation(command), false, command);
+
+  for (const args of [["-p", "/usage"], ["--print", "/usage"], ["-p", "--", "/usage"], ["/usage", "-p"],
+    ["-h", "-p", "fix"], ["--version"]]) {
+    assert.equal(isClaudePrint(args), false, args.join(" "));
+  }
+  for (const args of [["-p", "fix"], ["--print", "fix"], ["-p"], ["-p", "/usage now"],
+    ["-p", "/usage", "extra"], ["-p", "--", "-h"]]) {
+    assert.equal(isClaudePrint(args), true, args.join(" "));
+  }
 });
 
 const lines = (...entries) => entries.map(x => JSON.stringify(x)).join("\n");
