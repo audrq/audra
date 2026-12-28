@@ -117,8 +117,8 @@ function mentions(text, file) {
   if (typeof text !== "string") return false;
   const clean = value => {
     let path = value.replace(/\\+/g, "/").replace(/\/{2,}/g, "/");
-    // Git Bash writes C:/ as /c/.
-    if (process.platform === "win32") path = path.replace(/(^|[\s"'`(=:])\/([a-z])\//gi, "$1$2:/");
+    // Git Bash writes C:/ as /c/. The /a/ in D:/a/ is a folder, not a drive.
+    if (process.platform === "win32") path = path.replace(/(?<![\w.:~/-])\/([a-z])\//gi, "$1:/");
     return path.toLowerCase();
   };
   const home = clean(homedir());
