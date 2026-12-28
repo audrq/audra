@@ -33,7 +33,7 @@ All five hook checks are optional and stay silent until there's a valid configur
 | Agent model | Requires an explicit model and blocks forks. Both agent checks exempt web-fetch and claude-code-guide. |
 | Lessons reminder | Suggests a lookup after two failures with the same program or similar error, or four runs of the same shell command, within 30 minutes. |
 | Title reminder | Asks Claude to name the session and check the title every 25 prompts once it detects a rename. Tells Claude to leave titles you chose alone. |
-| Project cards | In a Git project, blocks writing agents and Codex, Antigravity, Command Code or `claude -p` calls until the project has a card and the task includes it. Read-only agents and Codex read-only, review and resume runs pass. |
+| Project cards | In a Git project, blocks writing agents and Codex, Antigravity, Command Code or `claude -p` calls until the project has a card and the task includes it. Read-only agents and Codex read-only, review and resume runs pass. The other CLIs need the card even for a review. |
 
 The title reminder works only in Claude apps where the transcript mentions `set_session_title`. If you're upgrading from 0.1.0, run `/audra:setup` again to enable it. The same applies to project cards when upgrading from 0.2.
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { root } from "./helpers.mjs";
 import { projects } from "./project-helpers.mjs";
 
 function gate(t, config = {}) {
@@ -23,7 +24,8 @@ function gate(t, config = {}) {
 const writing = [
   "codex exec x", 'codex -m X "fix it"', "codex exec -s workspace-write x", "npx -y @openai/codex@latest exec x",
   'agy -p "x"', "commandcode -p x", "cmdc --yolo x", 'claude -p "x"', "claude --print x",
-  'bash -c "claude -p x"', 'powershell -Command "agy -p x"', 'cmd /c "codex exec x"', 'echo "$(agy -p x)"',
+  'bash -c "claude -p x"', 'zsh -c "codex exec x"', 'powershell -Command "agy -p x"', 'cmd /c "codex exec x"',
+  'echo "$(agy -p x)"', 'agy -p "Review only, do not edit."', 'commandcode -p "Read-only review"',
 ];
 
 test("a project without a card blocks writing delegations", t => {
@@ -89,6 +91,94 @@ test("with a card, the task has to include it", t => {
   assert.match(bash(`codex exec - < "${task.replace(/\\/g, "/")}"`), /Add the project card/);
   assert.match(bash('codex exec - < "$BRIEF"'), /variable path/);
   assert.ok(card.startsWith(home));
+});
+
+const script = path.join(root, "scripts", "project-card.mjs");
+const slash = file => file.replace(/\\/g, "/");
+const windows = { skip: process.platform !== "win32" };
+
+// A project with a card, and a brief that carries it in a folder outside the project.
+function carded(t, ...parts) {
+  const f = gate(t);
+  f.introduce(f.project);
+  const task = path.join(f.dir, "task.md");
+  fs.writeFileSync(task, "Fix it.\n");
+  const brief = path.join(f.dir, ...parts);
+  fs.mkdirSync(path.dirname(brief), { recursive: true });
+  const result = f.run("brief", "--cwd", f.project, "--brief", task, "--out", brief);
+  assert.equal(result.status, 0, result.stderr);
+  return { ...f, brief };
+}
+
+test("Git Bash /tmp briefs are found on Windows", windows, t => {
+  const { bash, env } = carded(t, "temp", "from tmp.md");
+  assert.ok(fs.existsSync(path.join(env.TEMP, "from tmp.md")));
+  assert.equal(bash("codex exec - < '/tmp/from tmp.md'"), undefined);
+  assert.match(bash("codex exec - < /tmp/none.md"), /Add the project card/);
+});
+
+test("a quoted path with spaces inside a quoted substitution is found", t => {
+  const { bash, brief } = carded(t, "my briefs", "with card.md");
+  for (const command of [`agy -p "$(cat "${slash(brief)}")"`,
+    'cd .. && commandcode -p "$(cat "my briefs/with card.md")"']) {
+    assert.equal(bash(command), undefined, command);
+  }
+});
+
+test("a brief written and handed over in the same command passes", t => {
+  const { bash, call, project, introduce } = gate(t);
+  introduce(project);
+  const make = `node "${script}" brief --cwd . --brief ../task.md --out`;
+  assert.equal(bash(`${make} ../b.md && codex exec -s workspace-write - < ../b.md`), undefined);
+  assert.equal(bash(`${make} "../my b.md" && agy -p "$(cat "../my b.md")"`), undefined);
+  assert.equal(call("PowerShell", { command: `${make} ../b.md; Get-Content ../b.md | codex exec -` }), undefined);
+  for (const command of [`${make} ../b.md && codex exec x`, `codex exec - < ../b.md && ${make} ../b.md`,
+    `${make} ../b.md && codex exec - < ../task-b.md`, `node "${script}" status --cwd . && codex exec x`]) {
+    assert.match(bash(command), /Add the project card/, command);
+  }
+});
+
+test("a file inside the project doesn't count as an attached card", t => {
+  const { bash, project, introduce } = gate(t);
+  introduce(project);
+  fs.writeFileSync(path.join(project, "notes.md"), "## Project card\n");
+  assert.match(bash('codex exec -s workspace-write "refactor notes.md"'), /Add the project card/);
+});
+
+test("Git Bash card paths are accepted in an Agent prompt", windows, t => {
+  const { call, project, introduce } = gate(t);
+  const card = slash(introduce(project)).replace(/^([a-z]):/i, (_, drive) => "/" + drive.toLowerCase());
+  assert.equal(call("Agent", { prompt: "Read " + card + " first." }), undefined);
+});
+
+test("a resumed agent doesn't need the card again", t => {
+  const { call } = gate(t);
+  assert.equal(call("Agent", { resume: "agent-1", prompt: "Continue." }), undefined);
+});
+
+test("folder changes stay in their shell", t => {
+  const { bash, plain, project, dir } = gate(t);
+  const out = slash(plain("loose"));
+  for (const command of [`(cd "${out}" && ls) && codex exec x`, `pushd "${out}" && popd && codex exec x`,
+    `Push-Location "${out}"; Pop-Location; codex exec x`, `echo "$(agy -p x)" && cd "${out}"`,
+    `x=$(cd "${out}" && pwd); codex exec x`, `bash -c "cd '${out}'" && codex exec x`, "claude -p -- -h"]) {
+    assert.match(bash(command) ?? "", /introduce/, command);
+  }
+  assert.equal(bash(`(cd "${project}" && ls) && codex exec x`, { cwd: out }), undefined);
+  assert.match(bash("powershell -Command cd 'work tree' ';' codex exec x", { cwd: dir }) ?? "", /introduce/);
+  assert.match(bash('cmd /c codex exec -C "work tree" x', { cwd: dir }) ?? "", /introduce/);
+});
+
+test("a folder the hook can't work out passes", t => {
+  const { bash, plain, env } = gate(t);
+  const out = slash(plain("loose"));
+  env.HOME = env.USERPROFILE = out;
+  for (const command of ["cd && codex exec x", 'cd "$DIR" && codex exec x', "cd - && codex exec x",
+    'codex exec -C "$DIR" x', `env -C "${out}" codex exec x`, `env --chdir="${out}" codex exec x`,
+    `start /d "${out}" codex exec x`, `pwsh -WorkingDirectory "${out}" -Command "codex exec x"`]) {
+    assert.equal(bash(command), undefined, command);
+  }
+  assert.match(bash("env FOO=1 bash -c 'codex exec x'"), /introduce/);
 });
 
 test("config without the switch, switched off, missing or broken leaves calls alone", t => {

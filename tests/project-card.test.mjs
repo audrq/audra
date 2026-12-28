@@ -142,10 +142,13 @@ test("worktrees share a card and same-named repositories don't", t => {
   assert.notEqual(introduce(other), file);
 
   const address = owner => "https://example.com/" + owner + "/app.git";
-  const mine = repo("first"), theirs = repo("second"), again = repo("third");
+  const mine = repo("first"), theirs = repo("second");
+  // A real clone, so both copies have the same commits.
+  const again = path.join(dir, "third");
+  git(dir, "clone", "-q", mine, again);
   git(mine, "remote", "add", "origin", address("alice"));
   git(theirs, "remote", "add", "origin", address("bob"));
-  git(again, "remote", "add", "origin", "git" + "@example.com:alice/app");
+  git(again, "remote", "set-url", "origin", "git" + "@example.com:alice/app");
   const shared = introduce(mine);
   assert.match(path.basename(shared), /^app-/);
   assert.equal(run("status", "--cwd", theirs).status, 5);
@@ -179,6 +182,77 @@ test("briefs work with spaces and Turkish characters and stay outside the projec
   assert.ok(!fs.existsSync(inside));
 });
 
+test("only a fence around the whole card is removed", t => {
+  const { repo, begin, run } = projects(t);
+  const block = "```\ndist/\n```";
+  const text = draft().replace(/## Do not touch[\s\S]*/, "## Do not touch\n\n" + block + "\n");
+  const cases = [text, "```markdown\n" + text + "```\n", "Here it is:\n\n```\n" + text + "```\n",
+    "```sh\nls\n```\n\n" + text];
+  cases.forEach((input, i) => {
+    const dir = repo("fence" + i);
+    const { snapshot, file } = begin(dir, input);
+    const result = run("save", "--cwd", dir, "--draft", file, "--snapshot", snapshot);
+    assert.equal(result.status, 0, result.stderr);
+    const card = fs.readFileSync(result.stdout.trim(), "utf8");
+    assert.ok(card.includes(block + "\n\n" + NOTES_HEADING), "case " + i + "\n" + card);
+  });
+});
+
+test("an inner folder with a broken .git is compared by its files", t => {
+  const { repo, begin, run, plain } = projects(t);
+  const dir = repo("fixtures");
+  const sub = plain(path.join("fixtures", "sub"));
+  fs.writeFileSync(path.join(sub, ".git"), "not a repo\n");
+  fs.writeFileSync(path.join(sub, "a.txt"), "one\n");
+  // Git lists this one as a folder, then can't read it.
+  const damaged = plain(path.join("fixtures", "damaged", ".git"));
+  for (const name of ["objects", "refs"]) fs.mkdirSync(path.join(damaged, name));
+  fs.writeFileSync(path.join(damaged, "HEAD"), "ref: refs/heads/main\n");
+  fs.writeFileSync(path.join(damaged, "config"), "[broken\n");
+  const { snapshot, file } = begin(dir);
+  const args = ["save", "--cwd", dir, "--draft", file, "--snapshot", snapshot];
+  fs.writeFileSync(path.join(sub, "a.txt"), "two\n");
+  assert.equal(run(...args).status, 6);
+  fs.writeFileSync(path.join(sub, "a.txt"), "one\n");
+  const result = run(...args);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("--out needs an existing folder and follows broken links", t => {
+  const { repo, introduce, run, dir } = projects(t);
+  const project = repo("linked");
+  introduce(project);
+  const task = path.join(dir, "task.md");
+  fs.writeFileSync(task, "Fix it.\n");
+  const brief = out => run("brief", "--cwd", project, "--brief", task, "--out", out);
+  let result = brief(path.join(dir, "no such folder", "out.md"));
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /folder for --out doesn't exist/);
+
+  const link = path.join(dir, "link");
+  fs.symlinkSync(path.join(project, "later"), link, "junction");
+  result = brief(path.join(link, "out.md"));
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /inside the project/);
+});
+
+test("a broken file link into the project is refused", t => {
+  const { repo, introduce, run, dir } = projects(t);
+  const project = repo("leaky");
+  introduce(project);
+  const task = path.join(dir, "task.md");
+  fs.writeFileSync(task, "Fix it.\n");
+  const link = path.join(dir, "out.md");
+  try {
+    fs.symlinkSync(path.join(project, "leak.md"), link, "file");
+  } catch (error) {
+    if (error.code === "EPERM") return t.skip("file links need extra rights here");
+    throw error;
+  }
+  assert.equal(run("brief", "--cwd", project, "--brief", task, "--out", link).status, 2);
+  assert.ok(!fs.existsSync(path.join(project, "leak.md")));
+});
+
 test("bad arguments exit with 2", t => {
   const { run, repo } = projects(t);
   const dir = repo("args");
@@ -194,4 +268,7 @@ test("the skills match the script's headings and worker rules", () => {
   assert.deepEqual(brief.match(/^## .+$/gm), HEADINGS.map(heading => "## " + heading));
   const plan = read("plan");
   for (const rule of WORKING_RULES.slice(-4)) assert.ok(plan.includes("- " + rule), rule);
+  // The card gate only lets read-only agents and some Codex runs through.
+  assert.doesNotMatch(plan, /read-only reviews don't need a card/);
+  assert.match(plan, /`claude -p` calls need the card even for a read-only review/);
 });

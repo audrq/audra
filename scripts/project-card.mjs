@@ -5,8 +5,8 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync,
-  readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
+  readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -222,6 +222,16 @@ export function status(cwd) {
 
 // Fingerprint
 
+// Null without a readable .git of its own, where Git would fail or read the parent repository.
+function repositoryMarks(folder) {
+  if (!existsSync(join(folder, ".git"))) return null;
+  try {
+    return git(folder, ["rev-parse", "--show-prefix"]).trim() ? null : fingerprint(folder);
+  } catch {
+    return null;
+  }
+}
+
 function fileState(file) {
   let info;
   try {
@@ -232,8 +242,10 @@ function fileState(file) {
   }
   if (info.isSymbolicLink()) return "link:" + readlinkSync(file);
   if (info.isDirectory()) {
-    // A submodule or nested repository. Without .git, Git would read the parent repository.
-    return existsSync(join(file, ".git")) ? JSON.stringify([...fingerprint(file)]) : "folder";
+    // A submodule or nested repository. Anything else, such as a broken .git, is compared file by file.
+    const nested = repositoryMarks(file);
+    if (nested) return JSON.stringify([...nested]);
+    return digest(JSON.stringify(readdirSync(file).sort().map(name => [name, fileState(join(file, name))])));
   }
   if (!info.isFile()) return "special";
   const hash = createHash("sha256");
@@ -311,8 +323,11 @@ export function save({ cwd, draft, snapshot, refresh = false, model = "unverifie
       "nothing was reverted:\n  " + changed.join("\n  "), 6);
   }
 
-  let body = readFileSync(draft, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-  body = body.slice(Math.max(0, body.search(/^## /m))).split(NOTES)[0].replace(/\n```\s*$/, "").trim();
+  const text = readFileSync(draft, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const first = Math.max(0, text.search(/^## /m));
+  let body = text.slice(first).split(NOTES)[0].trim();
+  // Drop a closing fence only when one is still open above the first heading, around the whole card.
+  if (text.slice(0, first).match(/^```/gm)?.length % 2) body = body.replace(/\n`{3,}$/, "").trim();
   const lines = new Set(body.split("\n").map(line => line.trim().toLowerCase()));
   const missing = HEADINGS.filter(heading => !lines.has("## " + heading.toLowerCase()));
   if (missing.length) throw new CardError("The card wasn't saved. Missing headings: " + missing.join(", "));
@@ -356,13 +371,21 @@ export function addNote(cwd, text) {
   return true;
 }
 
-// Resolves links even when the file doesn't exist yet.
-function realPath(path) {
+// Resolves links, including broken ones, even when the file doesn't exist yet.
+function realPath(path, links = 0) {
   if (existsSync(path)) return realpathSync.native(path);
   const parent = dirname(path);
-  return parent === path ? path : join(realPath(parent), basename(path));
+  if (parent === path) return path;
+  let target;
+  try {
+    target = readlinkSync(path);
+  } catch {
+    return join(realPath(parent, links), basename(path));
+  }
+  return links > 40 ? path : realPath(resolve(realPath(parent, links), target), links + 1);
 }
-function inside(folder, path) {
+
+export function inside(folder, path) {
   const rest = relative(realPath(folder), realPath(path));
   return rest !== ".." && !rest.startsWith(".." + sep) && !isAbsolute(rest);
 }
@@ -374,6 +397,10 @@ export function writeBrief({ cwd, brief, out }) {
   const target = resolve(out);
   if ([project.root, project.main].some(folder => inside(folder, target))) {
     throw new CardError("--out can't be inside the project.", 2);
+  }
+  const parent = dirname(realPath(target));
+  if (!statSync(parent, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new CardError("The folder for --out doesn't exist: " + parent, 2);
   }
   const rules = WORKING_RULES.map(rule => "- " + rule).join("\n");
   writeFileSync(target,

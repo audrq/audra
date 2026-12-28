@@ -24,7 +24,7 @@ test("recognizes delegation across shells, wrappers and command substitutions", 
     'timeout 30 env A=1 nohup codex exec x', 'bash -c "codex e x"',
     'powershell -Command "codex review"', 'cmd /c codex exec x',
     'out=$(codex exec x)', 'echo "$(codex e x)"', 'cat brief.md | codex exec -',
-    'cat <<< "test"\ncommandcode --prompt=test',
+    'cat <<< "test"\ncommandcode --prompt=test', 'zsh -c "codex exec x"', "/bin/zsh -lc 'agy -p x'",
   ]) assert.equal(isDelegation(command), true, command);
 });
 

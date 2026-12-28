@@ -186,10 +186,10 @@ function findMatchingParen(str, openIdx) {
   return -1;
 }
 
-// Keep substitutions inside double quotes for a separate check.
+// Returns simple commands in the order they run. A substitution inside double quotes is a { sub }
+// part ahead of its command, and "(" and ")" parts mark where a subshell starts and ends.
 function splitSimpleCommands(str) {
   const segments = [];
-  const subshells = [];
   let cur = "";
   let quote = "";
   let braceDepth = 0;
@@ -212,7 +212,7 @@ function splitSimpleCommands(str) {
       if (ch === "$" && str[i + 1] === "(" && (i === 0 || (str[i - 1] !== "\\" && str[i - 1] !== "`"))) {
         const end = findMatchingParen(str, i + 1);
         if (end !== -1) {
-          subshells.push(str.slice(i + 2, end));
+          segments.push({ sub: str.slice(i + 2, end) });
           cur += str.slice(i, end + 1);
           i = end;
           continue;
@@ -245,6 +245,7 @@ function splitSimpleCommands(str) {
 
     if (ch === "$" && str[i + 1] === "(") {
       if (cur.trim()) segments.push(cur);
+      segments.push("(");
       cur = "";
       i++;
       continue;
@@ -270,6 +271,7 @@ function splitSimpleCommands(str) {
     if (ch === ";" || ch === "|" || ch === "\n" || ch === "(" || ch === ")" || ch === "{" || ch === "}") {
       if (ch === "|" && str[i + 1] === "|") i++;
       if (cur.trim()) segments.push(cur);
+      if (ch === "(" || ch === ")") segments.push(ch);
       cur = "";
       continue;
     }
@@ -278,7 +280,7 @@ function splitSimpleCommands(str) {
   }
 
   if (cur.trim()) segments.push(cur);
-  return { segments, subshells };
+  return segments;
 }
 
 // Preserve Windows paths when removing quotes.
@@ -366,9 +368,21 @@ export function delegates(prog, args) {
   return CMDC_PROGS.has(prog) && !hasHelpFlag(args) && hasFlag(args, CMDC_FLAGS);
 }
 
+// A child shell or substitution gets the same "(" and ")" marks as a subshell.
+function checkChild(command, depth, match) {
+  match("(", []);
+  const hit = checkCommand(command, depth, match);
+  match(")", []);
+  return hit;
+}
+
 function evalCommandRest(rest, depth, match) {
   if (rest.length === 0) return false;
-  if (rest.length === 1) return checkCommand(rest[0], depth + 1, match);
+  if (rest.length === 1) return checkChild(rest[0], depth + 1, match);
+  // Other visitors follow folder changes, so they must see each command only once.
+  if (match !== delegates) {
+    return checkChild(rest.map(word => (/\s/.test(word) ? `"${word}"` : word)).join(" "), depth + 1, match);
+  }
   return checkTokens(rest, depth + 1, match) || checkCommand(rest.join(" "), depth + 1, match);
 }
 
@@ -510,7 +524,7 @@ function checkTokens(tokens, depth, match) {
     }
   }
 
-  if (prog === "bash" || prog === "sh") {
+  if (prog === "bash" || prog === "sh" || prog === "zsh") {
     for (let j = 0; j < args.length; j++) {
       const a = args[j];
       if (HELP_FLAGS.has(a)) return false;
@@ -519,7 +533,7 @@ function checkTokens(tokens, depth, match) {
       if (/^-[a-z]*c[a-z]*$/i.test(a)) {
         let next = j + 1;
         if (args[next] === "--") next++;
-        return next < args.length && checkCommand(args[next], depth + 1, match);
+        return next < args.length && checkChild(args[next], depth + 1, match);
       }
       if (!a.startsWith("-") && !a.startsWith("+")) break;
     }
@@ -546,13 +560,11 @@ function checkTokens(tokens, depth, match) {
 function checkCommand(command, depth, match) {
   if (depth > 3 || typeof command !== "string" || !command.trim()) return false;
   const cleaned = preprocess(command);
-  const { segments, subshells } = splitSimpleCommands(cleaned);
-
-  for (const seg of segments) {
-    if (checkTokens(tokenize(seg), depth, match)) return true;
-  }
-  for (const sub of subshells) {
-    if (checkCommand(sub, depth + 1, match)) return true;
+  for (const part of splitSimpleCommands(cleaned)) {
+    const hit = typeof part === "string"
+      ? checkTokens(tokenize(part), depth, match)
+      : checkChild(part.sub, depth + 1, match);
+    if (hit) return true;
   }
   return false;
 }

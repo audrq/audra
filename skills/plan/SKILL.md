@@ -73,7 +73,7 @@ Check the agent's recorded model or the CLI invocation and result. If you can't 
 
 ## Attach the project card
 
-If `projectCards` is `true` and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and read-only reviews don't need a card.
+If `projectCards` is `true` and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and Codex read-only, review and resume runs don't need a card. Antigravity, Command Code and `claude -p` calls need the card even for a read-only review.
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/project-card.mjs" status --cwd "<project>"`. If that path doesn't resolve, the script is at `../../scripts/project-card.mjs` relative to this skill's folder.
 2. If the card is `missing` or `stale`, run [introduce](../introduce/SKILL.md) first.
