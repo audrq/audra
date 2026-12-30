@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Capped Sonnet and Haiku at medium effort: when medium isn't enough, move up a model at a lower effort (for example, Sonnet to Opus at low) instead of raising effort. External models without a stronger sibling in use may still use high. The agent model check now enforces this cap for Agent calls; external CLI calls are guided by `/audra:plan` and are not blocked for effort.
+- Updated `/audra:plan` and `/audra:setup` so tool selection picks the best-suited enabled tool first, prefers more remaining quota between equally suitable tools instead of waiting for one tool to run out, and uses `codePreference` only to break ties.
+- Removed any fixed concurrency limit in `/audra:plan`: start all ready, non-conflicting tasks right away, hold a task only for dependencies, overlapping files or `LOW` / insufficient quota, queue only heavy builds or test runs if the computer struggles, and avoid splitting work just to raise the worker count.
+- Upgrading from 0.4? Your settings still work. If the agent model check is on, the new effort cap applies right away.
+
 ## 0.4.0
 
 - Added `scripts/quota.mjs` to check remaining capacity across enabled tools in parallel, with `LOW` markers and `--json` output.

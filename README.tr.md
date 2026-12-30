@@ -30,7 +30,7 @@ Altı otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir ya
 | Kontrol | Ne zaman devreye girer? |
 |---|---|
 | Plan | Bir alt ajana veya desteklenen bir araca iş vermeden önce plan becerisinin çalıştırılmasını ister. Sohbet bağlamı özetlenince planı yeniden çağırmak gerekir. |
-| Model seçimi | Alt ajan için açıkça model seçilmesini ister ve `fork` çağrılarını engeller. İlk iki kontrol `web-fetch` ve `claude-code-guide` için geçerli değildir. |
+| Model seçimi | Alt ajan için açıkça model seçilmesini ister, `fork` çağrılarını ve Sonnet ile Haiku'nun medium üstü eforla çalışmasını engeller. İlk iki kontrol `web-fetch` ve `claude-code-guide` için geçerli değildir. |
 | Ders hatırlatıcısı | 30 dakika içinde aynı program iki kez hata verirse, benzer bir hata tekrarlanırsa veya aynı terminal komutu dört kez çalışırsa deftere bakmayı önerir. |
 | Başlık hatırlatıcısı | Claude'a sohbete başlık vermesini hatırlatır. Başlığı fark ettikten sonra her 25 mesajda bir hâlâ uygun olup olmadığını sorar. Sizin seçtiğiniz başlığa dokunmamasını ister. |
 | Proje kartı | Git projesinde, kart oluşturulup göreve eklenene kadar dosya değiştirebilen alt ajanları ve Codex, Antigravity, Command Code veya `claude -p` çağrılarını engeller. Salt okunur ajanlar ile Codex'in salt okunur, inceleme ve sürdürme çalışmaları geçer. Diğer araçlar inceleme için de kart ister. |

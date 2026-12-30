@@ -7,7 +7,7 @@ description: Use before starting a project, feature or behavior change, before d
 
 Reply in the user's language. **Read `config.json` first.** Look in `AUDRA_HOME` if set, otherwise in `<CLAUDE_CONFIG_DIR>/audra` or, by default, `~/.claude/audra`. Use the [setup schema](../setup/SKILL.md). If the file is missing or invalid, use the **Claude only** column and mention `/audra:setup` once. Continue with the task.
 
-Use only tools the user enabled in `tools`. For code, follow `codePreference` in order, skipping disabled, unavailable or unsuitable entries. Respect a preference for Claude first. For other tasks, consider the external column only if a listed tool is enabled and suitable. Otherwise use the Claude column. If no available tool can do the work, say what is missing.
+Use only tools the user enabled in `tools`. Choose the enabled tool best suited to the job; between equally suitable tools, prefer the one with more remaining quota, and use `codePreference` only to break ties. For other tasks, consider the external column only if a listed tool is enabled and suitable. Otherwise use the Claude column. If no available tool can do the work, say what is missing.
 
 Follow the user's and project's rules throughout. This skill grants no permission to send data, change files, commit, push, merge, delete or publish. Pass the same limits to every worker.
 
@@ -34,24 +34,24 @@ Classify the work itself. For example, split a sign-in screen into layout and se
 | Security design and review | Opus | Opus | high |
 | Find files or trace code | Haiku | Haiku | low |
 | Research and documentation | Haiku, then Sonnet | Haiku, then Sonnet | medium |
-| Implement or fix code | Sonnet | Follow the configured code order | high |
-| UI and interaction design | Sonnet | Gemini Neon via agy or Codex, seek a second opinion if useful | high |
+| Implement or fix code | Sonnet, or Opus at low effort for hard work | The best-suited enabled tool with enough quota | medium for Sonnet, high for others |
+| UI and interaction design | Sonnet, or Opus at low effort for hard work | Gemini Neon via agy or Codex, seek a second opinion if useful | medium for Sonnet, high for others |
 | Generate or edit images | Explain the limits and offer an image brief | Codex with image generation | medium |
 | Understand video or audio | Ask for frames or a transcript | Codex with media tools | medium |
 | Inspect screenshots and photos | Sonnet with image input | Codex or Gemini Neon | medium |
 | Read a very large codebase | Sonnet in focused passes | Gemini or a long-context Command Code model | medium |
 | Tests and verification | Haiku or Sonnet | Gemini Neon, Codex or Command Code | medium |
-| Code review outside security | A different Claude model from the author | An independent reviewer, preferably Codex read-only, then Gemini or Command Code | high |
+| Code review outside security | A different Claude model from the author | An independent reviewer, preferably Codex read-only, then Gemini or Command Code | medium for Sonnet, high for others |
 | Routine batch edits | Haiku or Sonnet | Command Code or Gemini Neon | medium |
 | Final check | Main session | Main session | — |
 
-Read the relevant guide before calling [Codex](references/codex.md), [Antigravity](references/agy.md) or [Command Code](references/commandcode.md). Quality comes first. Among equally capable options that fit the user's preferences, balance remaining capacity and cost. Avoid repeated cheap attempts that use more capacity overall.
+Read the relevant guide before calling [Codex](references/codex.md), [Antigravity](references/agy.md) or [Command Code](references/commandcode.md). Choose the enabled tool that does the job best. Between equally suitable tools, prefer the one with more remaining quota and use `codePreference` only to break ties. Don't wait for one tool's quota to run out before using another. Avoid repeated cheap attempts that use more capacity overall.
 
 ## Check remaining quota
 
 Before distributing work, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/quota.mjs"` as its own **separate** command (never combined with a delegation command). If that path doesn't resolve, the script is at `../../scripts/quota.mjs` relative to this skill's folder.
 
-- Keep the user's configured preference order, but don't assign new work to a tool marked `LOW`; move to the next suitable enabled tool instead.
+- Pick the tool that fits the job best. Between equally suitable enabled tools, choose the one with more remaining quota instead of waiting for one tool to run out, and use `codePreference` only to break ties. Never assign new work to a tool marked `LOW`; use another suitable enabled tool instead.
 - When distributing multiple tasks, split them across suitable enabled tools according to their remaining capacity.
 - If no suitable enabled tool has remaining capacity, stop and tell the user the earliest reset time shown.
 - If a tool reports `unavailable`, never guess its remaining capacity.
@@ -68,7 +68,9 @@ Choose the lowest effort likely to get it right the first time. The table gives 
 - **xhigh** for a deep refactor or a problem that defeated high.
 - **max** only as a last resort after xhigh falls short.
 
-Map these levels to what the selected model supports. If insufficient effort caused a failure, retry one supported level higher. Never repeat the same attempt at the same effort. If already at the limit, revisit the approach or worker.
+Sonnet and Haiku run at **medium** effort at most. When medium isn't enough, move up a model at a lower effort instead of raising effort: move from Haiku to Sonnet, or from Sonnet to Opus at low effort and then Opus at medium. External models without a stronger sibling in use, such as Gemini Neon, may still use high.
+
+Map these levels to what the selected model supports. If insufficient effort caused a failure, move up one step: raise effort one supported level on models that allow it, or step up to the next model at a lower effort when at the Sonnet or Haiku medium cap. Never repeat the same attempt with the same model and effort. If already at the limit, revisit the approach or worker.
 
 A model choice written for this project, in its rule files or project card, comes before the general `codePreference`. It never enables a tool the user left off.
 
@@ -106,7 +108,9 @@ Wait for the completion notice instead of asking a running worker for status. Co
 
 Map dependencies and write targets first. Parallelize only when neither task needs the other's result and the files don't overlap. Put each concurrent writer on its own branch in a separate Git worktree. Give it a narrow brief, file boundaries and verification steps. Keep shared-file edits in the main session. Work sequentially if isolation is unavailable or dependencies are unclear.
 
-Limit concurrency to available compute and quota. Inspect each diff and test it separately. Where permitted, integrate one change at a time on the working branch and rerun checks after each. Check for unsaved work and follow the user's rules before any cleanup.
+There is no fixed limit on concurrent agents or external jobs. Start every ready, non-conflicting task right away; small tasks don't wait for unrelated work. Hold a task only if it needs another task's result, writes the same files, or its tool is `LOW` or lacks quota for it. If the computer struggles, queue only heavy builds and test runs, not agents. Don't split a task just to raise the count, since every worker spends quota reading the project.
+
+Inspect each diff and test it separately. Where permitted, integrate one change at a time on the working branch and rerun checks after each. Check for unsaved work and follow the user's rules before any cleanup.
 
 ## Verify before saying you're done
 

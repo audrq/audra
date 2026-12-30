@@ -30,7 +30,7 @@ All six hook checks are optional and stay silent until there's a valid configura
 | Check | When it acts |
 |---|---|
 | Plan gate | Blocks delegation to agents or supported CLIs until the plan skill runs. Run it again after context compaction. |
-| Agent model | Requires an explicit model and blocks forks. Both agent checks exempt web-fetch and claude-code-guide. |
+| Agent model | Requires an explicit model, blocks forks, and blocks Sonnet and Haiku above medium effort. Both agent checks exempt web-fetch and claude-code-guide. |
 | Lessons reminder | Suggests a lookup after two failures with the same program or similar error, or four runs of the same shell command, within 30 minutes. |
 | Title reminder | Asks Claude to name the session and check the title every 25 prompts once it detects a rename. Tells Claude to leave titles you chose alone. |
 | Project cards | In a Git project, blocks writing agents and Codex, Antigravity, Command Code or `claude -p` calls until the project has a card and the task includes it. Read-only agents and Codex read-only, review and resume runs pass. The other CLIs need the card even for a review. |

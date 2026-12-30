@@ -124,6 +124,24 @@ test("model requirement works independently of planning", t => {
   assert.equal(run("Bash", { command: "codex exec x" }), undefined);
 });
 
+test("Sonnet and Haiku are capped at medium effort when the model check is on", t => {
+  const { run } = gate(t, { planGate: false });
+  for (const input of [
+    { model: "sonnet", effort: "high" },
+    { model: "claude-haiku-4-5-20251001", effort: "max" },
+    { model: "Sonnet", effort: " xhigh " },
+  ]) assert.match(run("Agent", input), /medium effort at most/);
+  for (const input of [
+    { model: "sonnet", effort: "medium" },
+    { model: "haiku", effort: "low" },
+    { model: "opus", effort: "high" },
+    { model: "sonnet" },
+  ]) assert.equal(run("Agent", input), undefined);
+
+  const off = gate(t, { planGate: false, requireAgentModel: false });
+  assert.equal(off.run("Agent", { model: "sonnet", effort: "high" }), undefined);
+});
+
 test("built-in helpers and subagents are exempt, a plan alone cannot satisfy the model check", t => {
   const { run, transcript, raw } = gate(t);
   for (const subagent_type of ["web-fetch", "claude-code-guide"]) {

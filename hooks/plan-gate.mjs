@@ -621,6 +621,9 @@ function check(event, config) {
       if (typeof input.model !== "string" || !input.model.trim()) {
         return deny("Set the Agent model explicitly, then retry.");
       }
+      if (/(?:sonnet|haiku)/i.test(input.model) && typeof input.effort === "string" && /^(?:high|xhigh|max)$/i.test(input.effort.trim())) {
+        return deny("Sonnet and Haiku run at medium effort at most. Choose a stronger model at a lower effort, such as opus at low, then retry.");
+      }
     }
   } else {
     if (!config.planGate || !["Bash", "PowerShell"].includes(event.tool_name)) return;

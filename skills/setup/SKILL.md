@@ -17,9 +17,9 @@ Reply in the user's language. Leave `CLAUDE.md` and `settings.json` alone.
 3. Ask the following together in **one round**. Show your recommendations and let the user accept them all at once. Skip questions they've already answered.
 
    - Which detected tools may Claude use? External CLIs send code and files to their providers. Recommend Claude alone unless the user wants to share work with a provider.
-   - Which tool should write code first, and in what fallback order? Recommend the user's preferred enabled tool first and Claude last. For Claude alone use `["claude"]`.
+   - Which tool order should break ties between equally suitable tools when writing code? Recommend the user's preferred enabled tool first and Claude last. For Claude alone use `["claude"]`.
    - **Plan gate** (recommended on) — require the plan skill before delegating, including after compaction?
-   - **Agent model check** (recommended on) — require an explicit model and block forks that inherit the main model?
+   - **Agent model check** (recommended on) — require an explicit model, block forks that inherit the main model, and cap Sonnet and Haiku at medium effort?
    - **Lessons reminder** (recommended on) — suggest checking local lessons after repeated failures or commands?
    - **Title reminder** (recommended on) — remind Claude to name the session and check the title occasionally in apps that support `set_session_title`?
    - **Project cards** (recommended on) — require a project card before work that writes to a Git project, and keep the card outside the project?
@@ -41,6 +41,6 @@ Reply in the user's language. Leave `CLAUDE.md` and `settings.json` alone.
 }
 ```
 
-Use booleans for every switch. List each preferred tool at most once, in order, using only enabled names from `codex`, `agy`, `commandcode` and `claude`. Never store credentials.
+Use booleans for every switch. List each preferred tool at most once, in tie-breaking order, using only enabled names from `codex`, `agy`, `commandcode` and `claude`. Never store credentials.
 
 5. Read the file back, verify the choices and the lessons directory, then show the path, enabled tools, code order and each switch. Explain that rerunning `/audra:setup` changes these choices. Setting a switch to `false` turns off that check. Setting all six to `false` leaves just the skills. To return to Claude alone, disable all external tools and use `["claude"]`.
