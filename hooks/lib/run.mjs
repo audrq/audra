@@ -11,7 +11,7 @@ export const AUTOMATED_PROMPT =
   /^\s*(?:\[SYSTEM NOTIFICATION|<(?:task-notification|ci-monitor-event|side-sessions-event|scheduled-task|system-reminder))/;
 
 // Hooks only give advice or deny a specific action. Any error leaves Claude alone.
-export async function runHook(url, handler) {
+export async function runHook(url, handler, { withoutConfig = false } = {}) {
   try {
     if (!process.argv[1] || pathToFileURL(realpathSync(process.argv[1])).href !== url) return;
     process.stdout.on("error", () => {});
@@ -23,7 +23,7 @@ export async function runHook(url, handler) {
     const input = JSON.parse(raw.replace(/^\uFEFF/, ""));
     if (!input || typeof input !== "object" || input.agent_id) return;
     const config = loadConfig();
-    if (!config) return;
+    if (!config && !withoutConfig) return;
     const output = await handler(input, config);
     if (!output) return;
     // Claude Code reads systemMessage, the note shown to the user, at the top level.

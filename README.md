@@ -10,8 +10,6 @@ A quick file search and a security review need different levels of attention. Au
 
 You need Claude Code, Codex, Antigravity or one of the [other apps](#cursor-grok-build) below, and Node.js 18 or newer on your PATH. There are no package dependencies. Project cards also need Git 2.31 or newer.
 
-**On Windows**, consider Developer Mode before you start. It lets programs create symbolic links without administrator rights, which some Git projects and developer tools need. Audra works without it. To turn it on, open Settings, search for "Developer settings" and switch on Developer Mode. It loosens a Windows safeguard, so the choice is yours. Audra only tells you whether it's on.
-
 ### Claude Code
 
 Run these commands in Claude Code.
@@ -19,14 +17,13 @@ Run these commands in Claude Code.
 ```text
 /plugin marketplace add audrq/audra-skills
 /plugin install audra@audra
-/audra:setup
 ```
 
-If the skill hasn't appeared yet, run `/reload-plugins` and try setup again.
+Then just send a message. Setup starts by itself in the chat, in plain words, and takes about two minutes. If you asked for something, it first checks whether to set up now or later. If nothing happens, run `/reload-plugins` and send another message. You can also run `/audra:setup` any time.
 
 ### Codex
 
-Run these commands in your terminal. Then start a new Codex session and ask it to run the Audra setup skill.
+Run these commands in your terminal. Then start a new Codex session and type "Set up Audra".
 
 ```sh
 codex plugin marketplace add audrq/audra-skills
@@ -35,7 +32,7 @@ codex plugin add audra@audra
 
 ### Antigravity
 
-Clone the repository and install that folder. Then start a new session and ask it to run the Audra setup skill.
+Clone the repository and install that folder. Then start a new session and type "Set up Audra".
 
 ```sh
 git clone https://github.com/audrq/audra-skills audra
@@ -52,11 +49,11 @@ Clone the repository into the local plugin folder. It has to be a real folder, s
 git clone https://github.com/audrq/audra-skills "$HOME/.cursor/plugins/local/audra"
 ```
 
-Then run "Developer: Reload Window" and check **Customize**. Start setup from `/`. Enterprise admins may block local plugins. The `grok` terminal app also reads Claude Code plugins, so it may pick up an Audra installed there.
+Then run "Developer: Reload Window" and check **Customize**. Type "Set up Audra", or start setup from `/`. Enterprise admins may block local plugins. The `grok` terminal app also reads Claude Code plugins, so it may pick up an Audra installed there.
 
 ### GitHub Copilot CLI
 
-**Not tried yet.** Run these commands in your terminal, then ask Copilot to run the Audra setup skill.
+**Not tried yet.** Run these commands in your terminal, then type "Set up Audra" in Copilot.
 
 ```sh
 copilot plugin marketplace add audrq/audra-skills
@@ -71,7 +68,7 @@ copilot plugin install audra@audra
 git clone https://github.com/audrq/audra-skills "$HOME/audra"
 ```
 
-Add its skill folder to the `skills` array in `opencode.json`, then ask for the Audra setup skill. Keep the `~`, since relative paths there start from the working directory.
+Add its skill folder to the `skills` array in `opencode.json`, then type "Set up Audra". Keep the `~`, since relative paths there start from the working directory.
 
 ```json
 { "skills": ["~/audra/skills"] }
@@ -83,14 +80,13 @@ Add its skill folder to the `skills` array in `opencode.json`, then ask for the 
 
 ## Setup
 
-Setup checks CLI versions and, on Windows, Developer Mode. Then it asks one step at a time.
+In Claude Code, setup starts by itself at your first message. In other apps, type "Set up Audra". It looks at your app and installed tools, then asks one plain question at a time with a recommendation, and skips what doesn't apply. Say "not now" and it stops offering; write "Set up Audra" when you're ready. Without an answer it asks in three sessions at most.
 
-1. **App.** Claude Code, Codex, Antigravity, Cursor (Grok Build), GitHub Copilot CLI, OpenCode or another app.
-2. **Way of working.** With `single`, the session does all the work itself. With `subagents`, work goes to subagents and your other tools.
-3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
-4. **Advisor.** Claude, Codex, Gemini or the app's own main session. The advisor reviews the plan and does the final check.
-5. **Checks.** The six checks below in Claude Code. The other apps ask only about project cards.
-6. **Brain.** Whether to turn on the [brain](#the-brain), which is off by default, and optional extra Markdown folders. All apps ask this.
+1. **Way of working.** With `single`, the session does all the work itself. With `subagents`, work goes to subagents and your other tools.
+2. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
+3. **Advisor.** Claude, Codex, Gemini or the app's own main session. The advisor reviews the plan and does the final check. Working alone skips this and the question above.
+4. **Checks.** One question turns on all six checks below in Claude Code, or you pick them one by one. The other apps ask only about project cards.
+5. **Brain.** Whether to turn on the [brain](#the-brain). A new one starts empty and adds a project's notes after your first message there. Claude Code also asks separately whether it may read its own memory notes. Extra Markdown folders are optional.
 
 In `subagents` mode, setup also writes a worker table that shows which of your tools suits each kind of work. In the newer apps it also lists the app's own subagents, with models read from the app. Each app keeps its own way of working and advisor. The tool list, project cards and lessons are shared. Setup leaves `CLAUDE.md` and `settings.json` alone. Run it again to change any choice.
 

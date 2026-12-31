@@ -1,26 +1,28 @@
 #!/usr/bin/env node
-// Checks the computer, saves setup answers and writes the worker table for one app.
+// Checks the computer, saves setup answers or a "not now" and writes the worker table for one app.
 // Exit codes: 0 done, 1 failed, 2 bad arguments or answers.
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADVISORS, APPS, MODES, brainSettings, dataDir, isEnabled, loadConfig, valid } from "../hooks/lib/config.mjs";
-import { windowsProgram } from "./programs.mjs";
 import { writeAtomic } from "./project-card.mjs";
 import { agyBin, claudeBin, claudeEnv, resolveExe, runCommand } from "./quota.mjs";
 
 const USAGE = `Usage:
   node setup.mjs check
+  node setup.mjs later
   node setup.mjs save --host <app> --input <answers.json>
   node setup.mjs table --host <app>
 Apps: ${APPS.join(", ")}`;
 const TIMEOUT_MS = 10_000;
+// In the data directory, what the setup hook remembers until setup is saved.
+export const SETUP_STATE = "setup-state.json";
 const TOOLS = ["claude", "codex", "agy", "commandcode"];
 const SWITCHES = [
   "planGate", "requireAgentModel", "lessonsReminder", "titleReminder", "projectCards", "quotaCheck",
 ];
 // Not a switch: a first Claude Code setup turns every switch on, and the brain starts off.
-const BRAIN_KEYS = ["enabled", "folders"];
+const BRAIN_KEYS = ["enabled", "folders", "grow", "memories"];
 const HOST_NAMES = {
   claude: "Claude Code", codex: "Codex", agy: "Antigravity", cursor: "Cursor (Grok Build)",
   copilot: "GitHub Copilot CLI", opencode: "OpenCode", other: "Other app",
@@ -40,7 +42,7 @@ const isObject = value => Boolean(value) && typeof value === "object" && !Array.
 export function parseArgs(argv) {
   if (argv.some(arg => arg === "-h" || arg === "--help")) return { command: "help" };
   const [command, ...rest] = argv;
-  const wanted = { check: [], save: ["host", "input"], table: ["host"] };
+  const wanted = { check: [], later: [], save: ["host", "input"], table: ["host"] };
   if (!Object.hasOwn(wanted, command ?? "")) {
     throw argError(command ? `Unknown command: ${command}` : "Missing command.");
   }
@@ -57,30 +59,6 @@ export function parseArgs(argv) {
 }
 
 // Computer check
-
-const VERSION_KEY = "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion";
-
-export async function readDeveloperMode({
-  platform = process.platform, run = runCommand, env = process.env, timeoutMs = TIMEOUT_MS,
-} = {}) {
-  if (platform !== "win32") return "not-applicable";
-  const reg = windowsProgram("reg.exe", env);
-  const query = key => run(reg, ["query", key, "/reg:64"], { env, timeoutMs });
-  try {
-    const result = await query(VERSION_KEY + "\\AppModelUnlock");
-    if (result.ok) {
-      const value = result.stdout.match(/^\s*AllowDevelopmentWithoutDevLicense\s+REG_DWORD\s+0x([0-9a-f]+)\s*$/im);
-      if (value) return parseInt(value[1], 16) ? "on" : "off";
-      return /AllowDevelopmentWithoutDevLicense/i.test(result.stdout) ? "unknown" : "off";
-    }
-    // reg exits 1 for every failure and translates its messages, so list the parent to see if the key exists.
-    if (result.code !== 1) return "unknown";
-    const parent = await query(VERSION_KEY);
-    return parent.ok && parent.stdout.trim() && !/\\AppModelUnlock\s*$/im.test(parent.stdout) ? "off" : "unknown";
-  } catch {
-    return "unknown";
-  }
-}
 
 // Official install commands from the vendors' docs. Audra only prints them. The Windows ones are for PowerShell.
 function installCommand(tool, platform) {
@@ -102,8 +80,7 @@ export async function check({
       return null;
     }
   };
-  const [developerMode, claude, codex, agy, commandcode] = await Promise.all([
-    readDeveloperMode({ platform, run, env, timeoutMs }),
+  const [claude, codex, agy, commandcode] = await Promise.all([
     version(claudeBin(env), claudeEnv(env)),
     version(resolveExe("codex", env)),
     version(agyBin(env)),
@@ -112,7 +89,7 @@ export async function check({
   const tools = { claude, codex, agy, commandcode };
   const missing = TOOLS.filter(tool => tools[tool] === null);
   const install = Object.fromEntries(missing.map(tool => [tool, installCommand(tool, platform)]));
-  return { platform, developerMode, tools, install };
+  return { platform, tools, install };
 }
 
 // Configuration
@@ -140,6 +117,12 @@ function checkAnswers(answers) {
     } else if (key === "brain") {
       if (!isObject(value) || !Object.keys(value).every(name => BRAIN_KEYS.includes(name))) {
         throw answerError(`brain must be an object with: ${BRAIN_KEYS.join(", ")}`);
+      }
+      // brainSettings checks the other keys of the merged value.
+      for (const name of ["grow", "memories"]) {
+        if (name in value && typeof value[name] !== "boolean") {
+          throw answerError(`brain.${name} must be true or false`);
+        }
       }
     } else if (SWITCHES.includes(key)) {
       if (typeof value !== "boolean") throw answerError(`${key} must be true or false`);
@@ -238,12 +221,17 @@ export function save({ host, answers, dir = dataDir() }) {
   const config = mergeAnswers(existing, host, answers);
   mkdirSync(join(dir, "lessons"), { recursive: true });
   writeAtomic(file, JSON.stringify(config, null, 2) + "\n");
+  rmSync(join(dir, SETUP_STATE), { force: true });
   // The apps share one tool list, so refresh every table and drop those no longer needed.
   for (const app of APPS) {
     if (config.hosts[app]?.mode === "subagents") writeAtomic(tableFile(dir, app), workerTable(config, app));
     else rmSync(tableFile(dir, app), { force: true });
   }
   return { config, file, workers: config.hosts[host].mode === "subagents" ? tableFile(dir, host) : null };
+}
+
+export function later(dir = dataDir()) {
+  writeAtomic(join(dir, SETUP_STATE), JSON.stringify({ later: true }) + "\n", { mode: 0o600 });
 }
 
 // Worker table
@@ -343,6 +331,10 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.command === "help") return USAGE;
   if (args.command === "check") return JSON.stringify(await check(), null, 2);
+  if (args.command === "later") {
+    later();
+    return "Saved. Setup won't be offered again.";
+  }
   if (args.command === "save") {
     const { config, file, workers } = save({ host: args.host, answers: readAnswers(args.input) });
     if (!workers) return `Config: ${file}`;

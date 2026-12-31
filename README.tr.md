@@ -10,8 +10,6 @@ Bir dosyanın yerini bulmakla güvenlik incelemesi yapmak aynı özeni gerektirm
 
 Claude Code, Codex, Antigravity veya aşağıdaki [diğer uygulamalardan](#cursor-grok-build) biri ile Node.js 18 veya üzeri gerekir. Terminalden `node` komutunu çalıştırabiliyor olmanız yeterli. Ek paket kurmanıza gerek yok. Proje kartları için ayrıca Git 2.31 veya üzeri gerekir.
 
-**Windows kullanıyorsanız** başlamadan önce Geliştirici Modu'na bakabilirsiniz. Bu mod, programların yönetici izni olmadan sembolik bağlantı oluşturmasına izin verir. Bazı Git projeleri ve geliştirici araçları buna ihtiyaç duyar. Audra onsuz da çalışır. Açmak için Ayarlar'da "Geliştirici ayarları" diye aratıp Geliştirici Modu'nu etkinleştirin. Bu ayar Windows'un bir korumasını gevşettiği için karar sizin. Audra yalnızca açık olup olmadığını söyler.
-
 ### Claude Code
 
 Claude Code'da sırayla şu komutları çalıştırın.
@@ -19,14 +17,13 @@ Claude Code'da sırayla şu komutları çalıştırın.
 ```text
 /plugin marketplace add audrq/audra-skills
 /plugin install audra@audra
-/audra:setup
 ```
 
-Kurulum komutu henüz görünmüyorsa `/reload-plugins` yazıp tekrar deneyin.
+Sonra bir mesaj yazmanız yeter. Kurulum sohbette kendiliğinden başlar, sade bir dille sorar ve yaklaşık iki dakika sürer. Bir şey istediyseniz önce şimdi mi sonra mı kurulacağını sorar. Hiçbir şey olmazsa `/reload-plugins` yazıp bir mesaj daha gönderin. `/audra:setup` komutunu da istediğiniz zaman çalıştırabilirsiniz.
 
 ### Codex
 
-Terminalde şu komutları çalıştırın. Ardından yeni bir Codex oturumu açıp Audra'nın setup becerisini çalıştırmasını isteyin.
+Terminalde şu komutları çalıştırın. Ardından yeni bir Codex oturumu açıp "Audra'yı kur" yazın.
 
 ```sh
 codex plugin marketplace add audrq/audra-skills
@@ -35,7 +32,7 @@ codex plugin add audra@audra
 
 ### Antigravity
 
-Depoyu klonlayıp oluşan klasörü kurun. Ardından yeni bir oturum açıp Audra'nın setup becerisini çalıştırmasını isteyin.
+Depoyu klonlayıp oluşan klasörü kurun. Ardından yeni bir oturum açıp "Audra'yı kur" yazın.
 
 ```sh
 git clone https://github.com/audrq/audra-skills audra
@@ -52,11 +49,11 @@ Depoyu yerel eklenti klasörüne klonlayın. Gerçek bir klasör olmalı; başka
 git clone https://github.com/audrq/audra-skills "$HOME/.cursor/plugins/local/audra"
 ```
 
-Ardından "Developer: Reload Window" komutunu çalıştırın ve **Customize** bölümüne bakın. Kurulum becerisini `/` menüsünden başlatın. Kurumsal hesaplarda yöneticiler yerel eklentileri engellemiş olabilir. Terminal uygulaması `grok`, Claude Code eklentilerini de okur; orada kurulu bir Audra'yı görebilir.
+Ardından "Developer: Reload Window" komutunu çalıştırın ve **Customize** bölümüne bakın. "Audra'yı kur" yazın veya kurulumu `/` menüsünden başlatın. Kurumsal hesaplarda yöneticiler yerel eklentileri engellemiş olabilir. Terminal uygulaması `grok`, Claude Code eklentilerini de okur; orada kurulu bir Audra'yı görebilir.
 
 ### GitHub Copilot CLI
 
-**Henüz denenmedi.** Terminalde şu komutları çalıştırın, ardından Copilot'tan Audra'nın setup becerisini çalıştırmasını isteyin.
+**Henüz denenmedi.** Terminalde şu komutları çalıştırın, ardından Copilot'a "Audra'yı kur" yazın.
 
 ```sh
 copilot plugin marketplace add audrq/audra-skills
@@ -71,7 +68,7 @@ copilot plugin install audra@audra
 git clone https://github.com/audrq/audra-skills "$HOME/audra"
 ```
 
-Beceri klasörünü `opencode.json` içindeki `skills` dizisine ekleyin, sonra Audra'nın setup becerisini isteyin. `~` işaretini koruyun; buradaki göreli yollar çalışma dizininden başlar.
+Beceri klasörünü `opencode.json` içindeki `skills` dizisine ekleyin, sonra "Audra'yı kur" yazın. `~` işaretini koruyun; buradaki göreli yollar çalışma dizininden başlar.
 
 ```json
 { "skills": ["~/audra/skills"] }
@@ -83,14 +80,13 @@ Beceri klasörünü `opencode.json` içindeki `skills` dizisine ekleyin, sonra A
 
 ## Ayarlar
 
-Audra önce araçların sürümlerini, Windows'ta ayrıca Geliştirici Modu'nu kontrol eder. Sonra şunları adım adım sorar.
+Claude Code'da kurulum ilk mesajınızda kendiliğinden başlar. Diğer uygulamalarda "Audra'yı kur" yazın. Audra uygulamanıza ve kurulu araçlarınıza kendisi bakar, sonra soruları tek tek, sade bir dille ve önerisiyle sorar; size uymayanları atlar. "Şimdi değil" derseniz bir daha teklif etmez; hazır olduğunuzda "Audra'yı kur" yazmanız yeterli. Cevap vermezseniz en çok üç oturumda sorar.
 
-1. **Uygulama.** Claude Code, Codex, Antigravity, Cursor (Grok Build), GitHub Copilot CLI, OpenCode veya başka bir uygulama.
-2. **Çalışma biçimi.** `single` seçeneğinde bütün işi oturumun kendisi yapar. `subagents` seçeneğinde iş, alt ajanlara ve diğer araçlarınıza dağıtılır.
-3. **Üyelikler.** Claude, Codex, Antigravity (Gemini) ve Command Code'dan hangilerine üyeliğiniz olduğu. Claude Code, Codex veya Antigravity'de kurulum yapıyorsanız o araç her zaman açıktır. Diğer uygulamalar üyelik sayılmaz.
-4. **Danışman.** Claude, Codex, Gemini veya uygulamanın kendi ana oturumu. Danışman planı inceler ve son kontrolü yapar.
-5. **Kontroller.** Claude Code'da aşağıdaki altı kontrol sorulur. Diğer uygulamalarda yalnızca proje kartları sorulur.
-6. **Beyin.** Varsayılan olarak kapalı olan [beynin](#beyin) açılıp açılmayacağı ve isteğe bağlı ek Markdown klasörleri. Bu soru her uygulamada sorulur.
+1. **Çalışma biçimi.** `single` seçeneğinde bütün işi oturumun kendisi yapar. `subagents` seçeneğinde iş, alt ajanlara ve diğer araçlarınıza dağıtılır.
+2. **Üyelikler.** Claude, Codex, Antigravity (Gemini) ve Command Code'dan hangilerine üyeliğiniz olduğu. Claude Code, Codex veya Antigravity'de kurulum yapıyorsanız o araç her zaman açıktır. Diğer uygulamalar üyelik sayılmaz.
+3. **Danışman.** Claude, Codex, Gemini veya uygulamanın kendi ana oturumu. Danışman planı inceler ve son kontrolü yapar. Tek başına çalışmayı seçerseniz bu ve önceki soru atlanır.
+4. **Kontroller.** Claude Code'da tek soruyla aşağıdaki altı kontrolün hepsi açılır veya tek tek seçersiniz. Diğer uygulamalarda yalnızca proje kartları sorulur.
+5. **Beyin.** [Beynin](#beyin) açılıp açılmayacağı. Yeni beyin boş başlar ve bir projede ilk mesajınızdan sonra o projenin notlarını ekler. Claude Code ayrıca kendi hafıza notlarını okuyup okuyamayacağını sorar. Ek Markdown klasörleri isteğe bağlıdır.
 
 `subagents` seçeneğinde, hangi işe hangi aracınızın uygun olduğunu gösteren bir çalışan tablosu da oluşturulur. Yeni eklenen uygulamalarda tabloda uygulamanın kendi alt ajanları da yer alır; modelleri uygulamadan okunur. Çalışma biçimi ve danışman her uygulama için ayrı tutulur. Araç listesi, proje kartları ve dersler ortaktır. Audra `CLAUDE.md` ve `settings.json` dosyalarınıza dokunmaz. Seçimlerinizi değiştirmek için kurulumu yeniden çalıştırmanız yeterli.
 

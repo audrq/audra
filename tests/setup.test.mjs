@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { ADVISORS, APPS, MODES,loadConfig, valid } from "../hooks/lib/config.mjs";
-import { check, mergeAnswers, parseArgs, readDeveloperMode, save, workerTable } from "../scripts/setup.mjs";
+import { check, mergeAnswers, parseArgs, save, workerTable } from "../scripts/setup.mjs";
 import { defaults, fixture, root } from "./helpers.mjs";
 
 const script = path.join(root, "scripts", "setup.mjs");
@@ -13,35 +13,13 @@ const read = file => fs.readFileSync(file, "utf8");
 
 test("arguments are checked before anything runs", () => {
   assert.deepEqual(parseArgs(["check"]), { command: "check" });
+  assert.deepEqual(parseArgs(["later"]), { command: "later" });
   assert.deepEqual(parseArgs(["save", "--host", "agy", "--input", "a.json"]), { command: "save", host: "agy", input: "a.json" });
   for (const bad of [[], ["other"], ["toString"], ["check", "--host", "claude"], ["save", "--host", "claude"],
     ["save", "--input", "a.json"], ["table"], ["table", "--host"], ["table", "--host", "commandcode"],
     ["table", "--host", "grok"]]) {
     assert.throws(() => parseArgs(bad), { code: 2 }, bad.join(" "));
   }
-});
-
-test("Developer Mode is read without depending on the Windows language", async () => {
-  const key = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion";
-  const ok = stdout => ({ ok: true, code: 0, stdout, stderr: "" });
-  const failed = { ok: false, code: 1, stdout: "", stderr: "HATA" };
-  const value = hex => ok(`\r\n${key}\\AppModelUnlock\r\n    AllowDevelopmentWithoutDevLicense    REG_DWORD    ${hex}\r\n\r\n`);
-  const mode = (unlock, parent = failed) => readDeveloperMode({
-    platform: "win32", env: {}, run: async (exe, args) => {
-      assert.equal(args[0], "query", "never write to the registry");
-      return args[1].endsWith("AppModelUnlock") ? unlock : parent;
-    },
-  });
-  assert.equal(await mode(value("0x1")), "on");
-  assert.equal(await mode(value("0x0")), "off");
-  assert.equal(await mode(ok(`\r\n${key}\\AppModelUnlock\r\n    Other    REG_DWORD    0x1\r\n`)), "off");
-  assert.equal(await mode(failed, ok(`${key}\\App Paths\r\n${key}\\Run\r\n`)), "off");
-  assert.equal(await mode(failed, ok(`${key}\\App Paths\r\n${key}\\AppModelUnlock\r\n`)), "unknown");
-  assert.equal(await mode(failed), "unknown");
-  assert.equal(await mode({ ok: false, stdout: "", stderr: "" }, ok(`${key}\\Run\r\n`)), "unknown");
-  const throws = async () => { throw new Error("no reg"); };
-  assert.equal(await readDeveloperMode({ platform: "win32", env: {}, run: throws }), "unknown");
-  assert.equal(await readDeveloperMode({ platform: "linux", env: {}, run: throws }), "not-applicable");
 });
 
 test("check reports versions and falls back to cmdc", async () => {
@@ -56,7 +34,6 @@ test("check reports versions and falls back to cmdc", async () => {
   const env = { AUDRA_CLAUDE_BIN: "claude-x", AUDRA_AGY_BIN: "agy-x" };
   assert.deepEqual(await check({ platform: "linux", run, env }), {
     platform: "linux",
-    developerMode: "not-applicable",
     tools: { claude: "2.3.4", codex: null, agy: null, commandcode: "1.0.0-beta.2" },
     install: {
       codex: "npm install -g @openai/codex",
@@ -85,7 +62,7 @@ test("check gives the install command for missing tools only and never runs it",
       return { ok: false, stdout: "", stderr: "" };
     };
     assert.deepEqual((await check({ platform, run: missing, env: {} })).install, commands);
-    assert.ok(calls.every(arg => arg === "--version" || arg === "query"));
+    assert.ok(calls.every(arg => arg === "--version"));
     const found = async () => ({ ok: true, code: 0, stdout: "1.2.3", stderr: "" });
     assert.deepEqual((await check({ platform, run: found, env: {} })).install, {});
   }
@@ -271,8 +248,13 @@ test("the brain is only turned on by its own answer and keeps its settings", t =
   assert.deepEqual(saveAs("claude", { brain: { enabled: false } }), { enabled: false, folders });
   assert.deepEqual(saveAs("claude", { brain: { folders: [] } }), { enabled: false, folders: [] });
 
+  const grown = { enabled: true, folders: [], grow: true, memories: false };
+  assert.deepEqual(saveAs("claude", { brain: { enabled: true, grow: true, memories: false } }), grown);
+  assert.deepEqual(saveAs("claude", { brain: { enabled: false } }), { ...grown, enabled: false });
+
   const before = read(file);
-  for (const brain of [true, null, [], { enabled: "yes" }, { sessions: {} }, { folders: [{ path: "notes" }] }]) {
+  for (const brain of [true, null, [], { enabled: "yes" }, { grow: "yes" }, { memories: null },
+    { sessions: {} }, { folders: [{ path: "notes" }] }]) {
     assert.throws(() => saveAs("claude", { brain }), { code: 2 }, JSON.stringify(brain));
   }
   assert.equal(read(file), before);
