@@ -29,6 +29,9 @@ Use the following structure. Keep the heading and the **Symptom** label in this 
 - **Fix:** What worked and how you verified it
 - **Didn't help:** An approach to avoid, if useful
 - **Date:** YYYY-MM-DD
+- **Tags:** short, comma-separated, topics
 ```
+
+The `**Tags:**` line is optional. Add it when a lesson belongs to a topic, such as `windows, git, line-endings`. Write one line per lesson, with commas between tags. Tags written as `#windows #git` work too. The [brain](../brain/SKILL.md) links notes that share a tag, so reuse the tags you already have instead of inventing new spellings. A tag shared by more than eight notes links none of them, so prefer specific tags. A tag is a topic word, never a secret or personal detail.
 
 Record only fixes you tested. Mention what you saved in one sentence when reporting the result.

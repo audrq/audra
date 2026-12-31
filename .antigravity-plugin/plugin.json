@@ -1,6 +1,6 @@
 {
   "name": "audra",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Plan work in coding agents, choose a model for each task, and learn from repeated failures.",
   "author": {
     "name": "Furky",

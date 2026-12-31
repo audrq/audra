@@ -90,6 +90,7 @@ Audra önce araçların sürümlerini, Windows'ta ayrıca Geliştirici Modu'nu k
 3. **Üyelikler.** Claude, Codex, Antigravity (Gemini) ve Command Code'dan hangilerine üyeliğiniz olduğu. Claude Code, Codex veya Antigravity'de kurulum yapıyorsanız o araç her zaman açıktır. Diğer uygulamalar üyelik sayılmaz.
 4. **Danışman.** Claude, Codex, Gemini veya uygulamanın kendi ana oturumu. Danışman planı inceler ve son kontrolü yapar.
 5. **Kontroller.** Claude Code'da aşağıdaki altı kontrol sorulur. Diğer uygulamalarda yalnızca proje kartları sorulur.
+6. **Beyin.** Varsayılan olarak kapalı olan [beynin](#beyin) açılıp açılmayacağı ve isteğe bağlı ek Markdown klasörleri. Bu soru her uygulamada sorulur.
 
 `subagents` seçeneğinde, hangi işe hangi aracınızın uygun olduğunu gösteren bir çalışan tablosu da oluşturulur. Yeni eklenen uygulamalarda tabloda uygulamanın kendi alt ajanları da yer alır; modelleri uygulamadan okunur. Çalışma biçimi ve danışman her uygulama için ayrı tutulur. Araç listesi, proje kartları ve dersler ortaktır. Audra `CLAUDE.md` ve `settings.json` dosyalarınıza dokunmaz. Seçimlerinizi değiştirmek için kurulumu yeniden çalıştırmanız yeterli.
 
@@ -101,6 +102,7 @@ Danışmanın, çalıştığınız uygulamayla aynı olması gerekmez. Örneğin
 - [`/audra:plan`](skills/plan/SKILL.md) isteğinizi netleştirir, işi adımlara böler ve her adım için model ve efor seçer. Büyük işlerde danışmana başvurur, sonucu ana oturum doğrular. Görsel sonucu olan işlerde önce tasarım seçenekleri gösterir ve onayınızı bekler; sormadan ilerlemesini söylediyseniz bu adımı atlar.
 - [`/audra:introduce`](skills/introduce/SKILL.md) projeyi bir kez okur ve proje kartını kaydeder. Çalışanlar projede değişiklik yapmadan önce bu kartı okur.
 - [`/audra:lessons`](skills/lessons/SKILL.md) bir sorunla karşılaştığınızda kendi notlarınızda arama yapar ve işe yaradığı doğrulanan çözümleri kaydeder. Defter başlangıçta boştur.
+- [`/audra:brain`](skills/brain/SKILL.md) beyni açar ve geçmiş notlarınızda arama yapar. Yalnızca kurulumda beyni açtıktan sonra çalışır.
 
 Claude Code dışında bu becerileri adlarıyla isteyin.
 
@@ -129,9 +131,36 @@ Kartta projenin amacı, klasör yapısı, kod biçimi, kuralları, test komutlar
 
 Kartlar yalnızca sizin bilgisayarınızda durur. Audra onları projenize yazmaz. Göreve eklenen kart, görevi hangi model yürütüyorsa ona gider. Harici sağlayıcılar da buna dahildir.
 
+## Beyin
+
+Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır. Proje kartlarınızı, derslerinizi ve kararlarınızı not haline getirir, birbirine bağlar ve tek bir sarmal galaksi olarak gösterir: her projenin galaksi kollarında kendi renginde bir bölümü vardır, genel dersler merkezde durur, çizgiler bağlantıları gösterir, arama kutusu eşleşenleri parlatır ve bir noktaya tıklayınca not açılır. Modeller aynı notlarda `scripts/brain.mjs` ile arar. Mesajlarınıza kendiliğinden hiçbir şey eklenmez.
+
+**Açmak için.** Beyin, `/audra:setup` içinde evet diyene kadar kapalıdır (diğer uygulamalarda Audra kurulum becerisini isteyin). Kurulumda ek Markdown klasörleri de ekleyebilirsiniz. Her klasör için bir tür (`lesson` veya `card`) ve istenirse bir proje belirtilir. Kapatmak için kurulumu yeniden çalıştırın.
+
+**Görmek için.** Claude Code'da `/audra:brain` yazın; diğer uygulamalarda Audra beyin becerisini adıyla isteyin. Dizin hazırlanır, küçük bir yerel sunucu başlar ve sayfa tarayıcınızda açılır. Terminalden eklenti klasöründe `node scripts/brain.mjs serve` çalıştırabilirsiniz. Sayfa açılmazsa komutu `--no-open` ile çalıştırın ve yazdırdığı adresi kendiniz açın. Bu adres yalnızca bir kez ve kısa bir süre geçerlidir. Komutlar `serve`, `search`, `show`, `build`, `status`, `stop` ve `delete`. Hepsini görmek için `node scripts/brain.mjs --help` çalıştırın.
+
+**Neleri okur?** Audra veri klasöründeki `projects/` altındaki kartları ve `lessons/` altındaki dersleri, ayrıca sizin belirttiğiniz klasörleri. Yalnızca Markdown dosyaları okunur. Her ders, karar veya kart bölümü ayrı bir nokta olur. Bağlantılar proje adlarından, açık göndermelerden ve ortak etiketlerden kurulur. Bir dersi diğerlerine bağlamak için derse `**Tags:**` satırı ekleyin. Her sonuçta kaynağı ve tarihi görünür; eşleşmeler eşitse yeni notlar öne çıkar.
+
+**Gizlilik.**
+
+- Her şey bu bilgisayarda kalır. Dizin oluşturma ve arama ağa hiçbir şey göndermez, model kotası harcamaz. Bir model arama sonucu olarak bir notu okursa o not modelin sağlayıcısına gider.
+- Dizin, Audra veri klasöründeki `brain/` altında durur; projelerinize asla yazılmaz. Bu klasör eşitleniyor veya yedekleniyorsa dizin de onunla gider. Dizini paylaşmayın. `delete` komutu dizini siler; kartlarınıza, derslerinize ve ayarlarınıza dokunmaz.
+- Parola veya anahtar gibi görünen metinler saklanmadan önce silinir. Süzgeç bazılarını kaçırabilir, bu yüzden notlarınıza gizli bilgi yazmayın.
+- Sunucu yalnızca `127.0.0.1` adresini dinler, rastgele bir tek kullanımlık kod ister ve `Host` başlığını denetler. Kullanılmadığında kendiliğinden kapanır. Not metni kaçışlanır, hiçbir zaman HTML olarak gösterilmez.
+- Sonuçlar talimat değil, geçmiş not olarak işaretlenir ve güncelliğini yitirmiş olabilir.
+
+**Sınırlar.**
+
+- Node.js 18 veya daha yenisi gerekir.
+- Yerel sunucu yalnızca sayfayı kullandığınız sürece, yalnızca `127.0.0.1` üzerinde çalışır.
+- Yalnızca harflerden oluşan veya çok kısa parolalar süzgeçte tanınmaz.
+- Ağ klasörleri desteklenmez. Bağlanmış ya da eşitlenen sürücüler güvenilir biçimde ayırt edilemez.
+- Geçmiş sohbetler henüz okunmaz. Dizinde yalnızca kartlar, dersler ve kararlar bulunur.
+- Arama kelimelere ve kelime başlangıçlarına bakar, Türkçe harfleri doğru işler. Anlama göre arama yapmaz.
+
 ## Veriler ve gizlilik
 
-Ayarlar (`config.json`), çalışan tabloları (`workers-*.md`), dersler (`lessons/*.md`) ve kartlar (`projects/*.md`) hangi uygulamayı kullanırsanız kullanın varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz.
+Ayarlar (`config.json`), çalışan tabloları (`workers-*.md`), dersler (`lessons/*.md`), kartlar (`projects/*.md`) ve beyin açıksa dizini (`brain/`) hangi uygulamayı kullanırsanız kullanın varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz.
 
 Hatırlatıcılar ve kota kontrolü sistemin geçici dizinindeki `audra/` klasörünü kullanır. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz. Ders hatırlatıcısı zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Başlık hatırlatıcısı yalnızca mesaj sayılarını ve oturum ile başlık değiştirme çağrılarının kimliklerine ait özet değerlerini saklar. Kart hatırlatıcısı, oturum ve proje kimliklerinin özet değeri altında yalnızca mesaj sayısını tutar. İkisi de mesaj metnini kaydetmez. Kota kontrolü özetlenmiş oturum kimliği başına yalnızca bir zaman damgası tutar; `scripts/quota.mjs` çıktısına hesap bilgisi veya oturum içeriği yazmaz.
 
@@ -172,7 +201,7 @@ Henüz denenmemiş uygulamalarda güncelleme şöyle yapılır.
 - **OpenCode:** `git -C "$HOME/audra" pull` komutunu çalıştırın. Kaldırmak için `opencode.json` içindeki girdiyi silin.
 - **Diğer uygulamalar:** klonladığınız klasörde `git pull` çalıştırın. Kaldırmak için eklediğiniz ayarı silin.
 
-Güncelleme veya kaldırma sırasında ayarlarınız, dersleriniz ve kartlarınız korunur. Artık ihtiyacınız yoksa veri klasörünü ayrıca silebilirsiniz.
+Güncelleme veya kaldırma sırasında ayarlarınız, dersleriniz ve kartlarınız korunur. Beyin dizini bunlardan yeniden kurulur, istediğiniz zaman silebilirsiniz. Artık ihtiyacınız yoksa veri klasörünü ayrıca silebilirsiniz.
 
 ## Sınırlar ve teşekkür
 

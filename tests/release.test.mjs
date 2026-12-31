@@ -95,7 +95,8 @@ test("manifest commands run from a clean directory with spaces before and after 
 test("skills have matching frontmatter and concise descriptions", () => {
   const skills = files.filter(file => file.endsWith("/SKILL.md"));
   assert.deepEqual(skills.sort(), [
-    "skills/introduce/SKILL.md", "skills/lessons/SKILL.md", "skills/plan/SKILL.md", "skills/setup/SKILL.md",
+    "skills/brain/SKILL.md", "skills/introduce/SKILL.md", "skills/lessons/SKILL.md", "skills/plan/SKILL.md",
+    "skills/setup/SKILL.md",
   ]);
   for (const file of skills) {
     const front = read(file).replace(/\r\n/g, "\n").match(/^---\n([\s\S]+?)\n---\n/)?.[1];
@@ -104,6 +105,17 @@ test("skills have matching frontmatter and concise descriptions", () => {
     const description = front.match(/^description: (.+)$/m)?.[1].trim();
     assert.ok(description && description.length <= 1024, file);
   }
+});
+
+test("the brain skill and both READMEs cover every brain command", () => {
+  const usage = execFileSync(process.execPath, ["scripts/brain.mjs", "--help"], { cwd: root, encoding: "utf8" });
+  const commands = [...usage.matchAll(/^ {2}node brain\.mjs (\w[\w-]*)/gm)].map(match => match[1]);
+  assert.ok(commands.length >= 7);
+  for (const file of ["skills/brain/SKILL.md", "README.md", "README.tr.md"]) {
+    for (const command of commands) assert.ok(read(file).includes("`" + command), file + " misses " + command);
+  }
+  assert.match(read("skills/brain/SKILL.md"), /--no-open/);
+  assert.match(read("skills/setup/SKILL.md"), /"brain": \{ "enabled": true/);
 });
 
 test("all relative Markdown links resolve", () => {

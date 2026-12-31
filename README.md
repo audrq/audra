@@ -90,6 +90,7 @@ Setup checks CLI versions and, on Windows, Developer Mode. Then it asks one step
 3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
 4. **Advisor.** Claude, Codex, Gemini or the app's own main session. The advisor reviews the plan and does the final check.
 5. **Checks.** The six checks below in Claude Code. The other apps ask only about project cards.
+6. **Brain.** Whether to turn on the [brain](#the-brain), which is off by default, and optional extra Markdown folders. All apps ask this.
 
 In `subagents` mode, setup also writes a worker table that shows which of your tools suits each kind of work. In the newer apps it also lists the app's own subagents, with models read from the app. Each app keeps its own way of working and advisor. The tool list, project cards and lessons are shared. Setup leaves `CLAUDE.md` and `settings.json` alone. Run it again to change any choice.
 
@@ -101,6 +102,7 @@ The advisor doesn't have to be the app you work in. If you use Codex with Claude
 - [`/audra:plan`](skills/plan/SKILL.md) clarifies the goal, lays out the work, chooses models and effort, asks the advisor about larger work and has the main session verify the result. For work with a visible result, it first shows you design options and waits for your approval, unless you told it to proceed without asking.
 - [`/audra:introduce`](skills/introduce/SKILL.md) reads a project once and saves a project card. Workers read it before they change the project.
 - [`/audra:lessons`](skills/lessons/SKILL.md) searches your own notes when you're stuck and records verified fixes. The notebook starts empty.
+- [`/audra:brain`](skills/brain/SKILL.md) opens the brain and searches your past notes. It works only after you turn the brain on in setup.
 
 Outside Claude Code, ask for these skills by name.
 
@@ -129,9 +131,36 @@ A card covers the project's purpose, layout, style, rules, test commands and wha
 
 Cards stay on your computer. Audra never writes them into your project. A card attached to a task goes to whichever model runs it, including external providers.
 
+## The brain
+
+The brain is a local memory you can see and search. It turns your project cards, lessons and decisions into notes, links them and shows them as one spiral galaxy: each project has its own stretch of an arm in its own colour, general lessons sit in the core, lines show links, a search box lights up matches and a click opens the note. Models search the same notes with `scripts/brain.mjs`, and nothing is added to your messages automatically.
+
+**Turn it on.** The brain is off until you say yes in `/audra:setup` (in other apps, ask for the Audra setup skill). Setup also lets you add extra folders of Markdown notes, each with a type (`lesson` or `card`) and optionally a project. To turn it off, run setup again.
+
+**Open it.** Run `/audra:brain` in Claude Code, or ask for the Audra brain skill by name in other apps. It builds the index, starts a small local server and opens the page in your browser. From a terminal, run `node scripts/brain.mjs serve` in the plugin folder. If no page appears, run it with `--no-open` and open the address it prints. That address works once and only for a short time. The commands are `serve`, `search`, `show`, `build`, `status`, `stop` and `delete`. Run `node scripts/brain.mjs --help` to see them.
+
+**What it reads.** Cards in `projects/` and lessons in `lessons/` in the Audra data directory, plus the folders you named. Only Markdown files are read. Notes are split into one point per lesson, decision or card section. Links come from project names, explicit references and shared tags. Add a `**Tags:**` line to a lesson to link it to others. Every result shows its source and date and newer notes rank first when matches are equal.
+
+**Privacy.**
+
+- Everything stays on this computer. Building and searching send nothing over the network and use no model quota. If a model reads a note as a search result, that note goes to the model's provider.
+- The index lies in `brain/` in the Audra data directory, never in your projects. If that folder is synced or backed up, the index goes with it. Don't share it. `delete` removes the index and leaves your cards, lessons and settings alone.
+- Text that looks like a password or key is removed before it is stored. The filter can miss some, so keep secrets out of your notes.
+- The server listens on `127.0.0.1` only, needs a random one-time code and checks the `Host` header. It stops by itself when it's idle. Note text is escaped and never shown as HTML.
+- Results are marked as past notes, not instructions, and may be outdated.
+
+**Limits.**
+
+- Node.js 18 or newer is needed.
+- A local server runs on `127.0.0.1` only while you use the page.
+- Passwords that are only letters, or very short, aren't recognised by the filter.
+- Network folders aren't supported. Mapped or synced drives can't be detected reliably.
+- Past chats aren't read yet. The index holds cards, lessons and decisions only.
+- The search matches words and the start of words, with Turkish letters handled. It doesn't search by meaning.
+
 ## Data and privacy
 
-Audra keeps `config.json`, `workers-*.md`, `lessons/*.md` and `projects/*.md` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both.
+Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both.
 
 Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. The card reminder stores a prompt count under a hash of the session and project IDs. Neither saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
 
@@ -172,7 +201,7 @@ For the apps that haven't been tried, update like this.
 - **OpenCode:** run `git -C "$HOME/audra" pull`. To uninstall, remove the entry from `opencode.json`.
 - **Other apps:** pull in the folder you cloned. To uninstall, remove the setting you added.
 
-Your config, lessons and cards survive updates and uninstall. Remove the data directory separately if you no longer need them.
+Your config, lessons and cards survive updates and uninstall. The brain index is rebuilt from them, so it can be deleted any time. Remove the data directory separately if you no longer need them.
 
 ## Limits and credits
 
