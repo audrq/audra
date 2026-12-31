@@ -12,8 +12,8 @@ const SCRIPTS = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(matc
 const compiled = new Map([...SCRIPTS, "sample-data.js"].map(file => [file, new vm.Script(fs.readFileSync(path.join(PAGE, file), "utf8"), { filename: file })]));
 
 // Loads the scripts as a browser would, without the one that starts the page.
-function loadParts(files = SCRIPTS.filter(file => file !== "galaxy.js")) {
-  const context = vm.createContext({ AbortController, URLSearchParams, setTimeout, clearTimeout });
+function loadParts(files = SCRIPTS.filter(file => file !== "galaxy.js"), globals = {}) {
+  const context = vm.createContext({ AbortController, URLSearchParams, setTimeout, clearTimeout, ...globals });
   for (const file of files) compiled.get(file).runInContext(context);
   return context.Brain;
 }
@@ -203,6 +203,72 @@ test("the quality drops only for lasting slowness and returns for a display that
   for (let i = 0; i < 20000; i += 1) if (pacer.add(pacer.level ? 16.7 : 30)) changes += 1;
   assert.equal(pacer.level, 1);
   assert.ok(changes <= 3, "it does not swing between two levels");
+});
+
+// ---------------------------------------------------------------- drawing
+
+// Pretended canvases that remember what was asked of them.
+function drawingBrowser() {
+  const canvases = [];
+  const calls = [];
+  const createElement = () => {
+    const canvas = { width: 300, height: 150, className: "", setAttribute() {} };
+    const own = { createRadialGradient: () => ({ addColorStop() {} }) };
+    const context = new Proxy(own, {
+      get: (target, key) => target[key] ?? ((...args) => { calls.push({ canvas, name: key, args }); }),
+    });
+    canvas.getContext = () => context;
+    canvases.push(canvas);
+    return canvas;
+  };
+  const Brain = loadParts(undefined, { document: { createElement }, devicePixelRatio: 1, Path2D: class { moveTo() {} quadraticCurveTo() {} } });
+  return { Brain, canvases, calls, createElement };
+}
+
+function createScene(counts) {
+  const browser = drawingBrowser();
+  const { Brain } = browser;
+  const view = { w: 1440, h: 900, focal: 1296, compact: false, calm: true };
+  const camera = Brain.camera.create(view, () => ({ left: 0, right: view.w, top: 0, bottom: view.h }), () => {});
+  camera.refit();
+  camera.jump();
+  const model = Brain.model.build(graph(counts), Brain.strings.STRINGS.en);
+  const state = { selected: null, hovered: null, active: null, focus: null, searching: false, typed: false, hits: 0 };
+  const canvas = browser.createElement();
+  const first = browser.canvases.length;
+  const scene = Brain.scene.create({ canvas, view, camera, model, state });
+  return { ...browser, scene, model, deep: browser.canvases[first] };
+}
+
+test("the first draw after a resize paints the disc again, also while the disc only drifts", () => {
+  const { scene, calls, deep } = createScene([20, 5]);
+  const painted = () => calls.filter(call => call.canvas === deep && call.name === "fillRect").length;
+  scene.resize(0);
+  scene.placeNotes();
+  scene.draw({ moving: false, drifting: false, fading: false, animated: false, passed: 1 });
+  assert.ok(painted() > 0);
+  scene.resize(0);
+  const before = painted();
+  scene.draw({ moving: false, drifting: true, fading: false, animated: true, passed: 0.001 });
+  assert.equal(painted(), before + 1);
+});
+
+test("small star sprites of every project and type have their own place on a shared sheet", () => {
+  const { Brain } = drawingBrowser();
+  const { SMALL } = Brain.sprites;
+  const model = Brain.model.build(graph(Array.from({ length: 120 }, () => 4)), Brain.strings.STRINGS.en);
+  const places = [];
+  for (const cluster of model.clusters) for (const type of Brain.model.TYPES) places.push(Brain.sprites.small(cluster, type));
+  assert.ok(places.length >= 480);
+  assert.ok(new Set(places.map(place => place.sheet)).size >= 2, "more projects bring another sheet");
+  assert.equal(Brain.sprites.small(model.clusters[1], "card"), Brain.sprites.small(model.clusters[1], "card"));
+  places.forEach((a, i) => {
+    assert.ok(a.x >= 0 && a.y >= 0 && a.x + SMALL <= a.sheet.width && a.y + SMALL <= a.sheet.height);
+    for (const b of places.slice(i + 1)) {
+      if (a.sheet !== b.sheet) continue;
+      assert.ok(a.x + SMALL + 2 <= b.x || b.x + SMALL + 2 <= a.x || a.y + SMALL + 2 <= b.y || b.y + SMALL + 2 <= a.y);
+    }
+  });
 });
 
 // ---------------------------------------------------------------- connection

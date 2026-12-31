@@ -6,7 +6,7 @@
   const { TAU, clamp, ramp, randomFrom } = Brain.base;
   const { R, armAngle } = Brain.layout;
   const { TILE } = Brain.disc;
-  const { ROOM } = Brain.sprites;
+  const { ROOM, SMALL } = Brain.sprites;
 
   const SIZE = { card: 5, decision: 4.2, lesson: 4.2, session: 3.2 };
   const ACCENT = "rgb(255,214,150)";
@@ -43,6 +43,8 @@
     const [deep, back] = [0, 1].map(() => document.createElement("canvas"));
     const [deepCtx, backCtx] = [deep, back].map(layer => layer.getContext("2d", { alpha: false }));
     const [flare, bulge] = [Brain.sprites.flare(), Brain.sprites.bulge()];
+    // Painting every small star now means a sheet goes to the graphics card once, not after each new sprite.
+    for (const note of model.notes) Brain.sprites.small(note.cluster, note.type);
     const stars = createStars();
     const links = shuffled(model.links);
     // With very many notes smaller stars keep the arms readable.
@@ -69,7 +71,10 @@
         layer.width = Math.max(1, Math.round(view.w * scale));
         layer.height = Math.max(1, Math.round(view.h * scale));
       }
+      // The cleared disc must be redrawn by the very next draw, however young the last one was.
       deepPose = backPose = "";
+      deepShare = 0;
+      deepAge = Infinity;
     }
     const shareOf = pixels => Math.min(ratio, Math.sqrt(pixels / (view.w * view.h)));
 
@@ -359,13 +364,31 @@
       const { w, h } = view;
       const { selected, typed, hits } = state;
       const flares = typed ? clamp(24 / Math.max(1, hits), 0.35, 1) : 0;
+      // Notes of one sheet are drawn together, so the graphics card keeps one picture at a time; the few large ones come last.
+      const groups = [];
+      const marked = [];
       for (const note of model.notes) {
         if (!note.visible) continue;
         const half = noteRadius(note) * ROOM;
         if (note.sx < -half || note.sy < -half || note.sx > w + half || note.sy > h + half) continue;
-        ctx.globalAlpha = Math.min(1, nearness(note.depth) * note.lit);
-        ctx.drawImage(Brain.sprites.star(note.cluster, note.type, half * 2 * ratio > 64), note.sx - half, note.sy - half, half * 2, half * 2);
-        if (note !== selected && !(flares && note.hit)) continue;
+        note.half = half;
+        const group = half * 2 * ratio > 64 ? 0 : 1 + Brain.sprites.small(note.cluster, note.type).index;
+        (groups[group] ??= []).push(note);
+        if (note === selected || (flares && note.hit)) marked.push(note);
+      }
+      let alpha = -1;
+      const paint = (note, picture, ...from) => {
+        const next = Math.min(1, nearness(note.depth) * note.lit);
+        if (next !== alpha) ctx.globalAlpha = alpha = next;
+        const { half } = note;
+        ctx.drawImage(picture, ...from, note.sx - half, note.sy - half, half * 2, half * 2);
+      };
+      for (const note of groups.slice(1).flat()) {
+        const { sheet, x, y } = Brain.sprites.small(note.cluster, note.type);
+        paint(note, sheet, x, y, SMALL, SMALL);
+      }
+      for (const note of groups[0] ?? []) paint(note, Brain.sprites.largeStar(note.cluster, note.type), 0, 0, 200, 200);
+      for (const note of marked) {
         const beat = view.calm ? 1 : 1 + 0.12 * Math.sin(clock * 2.2 + note.local[0]);
         const reach = (note === selected ? 46 : 22 + 26 * flares) * beat;
         ctx.globalAlpha = note === selected ? 0.9 : 0.85 * note.lit;

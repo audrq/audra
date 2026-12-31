@@ -52,17 +52,52 @@
     } else dot(0, 0, r * 0.74);
   }
 
+  function paintStar(c, half, cluster, type) {
+    // The core is bright already; its notes need edges more than glow.
+    const strength = cluster.id === null ? 0.2 : type === "card" ? 0.75 : 0.5;
+    const { color } = cluster;
+    glow(c, half, [[0, color, strength], [0.2, color, strength * 0.42], [0.5, color, strength * 0.1], [1, color, 0]]);
+    paintShape(c, half / ROOM, type, color);
+  }
+
   // Made on first use: with 40 projects there would be hundreds, most of them never seen large.
-  function star(cluster, type, large) {
-    const key = type + (large ? "+" : "");
+  function largeStar(cluster, type) {
     cluster.sprites ??= {};
-    return (cluster.sprites[key] ??= surface(large ? 200 : 48, (c, half) => {
-      // The core is bright already; its notes need edges more than glow.
-      const strength = cluster.id === null ? 0.2 : type === "card" ? 0.75 : 0.5;
-      const { color } = cluster;
-      glow(c, half, [[0, color, strength], [0.2, color, strength * 0.42], [0.5, color, strength * 0.1], [1, color, 0]]);
-      paintShape(c, half / ROOM, type, color);
-    }));
+    return (cluster.sprites[type] ??= surface(200, (c, half) => paintStar(c, half, cluster, type)));
+  }
+
+  // The small stars share sheets, so that the graphics card does not switch pictures for every note.
+  // A gap between the places keeps the glow of one star out of its neighbour when it is scaled.
+  const SMALL = 48;
+  const GAP = 2;
+  const PITCH = SMALL + GAP;
+  const PER_ROW = 20;
+  const PER_SHEET = PER_ROW * PER_ROW;
+  const sheets = [];
+  let used = 0;
+
+  // Where the small star of a project and type lives: { sheet, index, x, y }. Painted when first asked for.
+  function small(cluster, type) {
+    cluster.places ??= {};
+    let place = cluster.places[type];
+    if (!place) {
+      const index = Math.floor(used / PER_SHEET);
+      const cell = used % PER_SHEET;
+      used += 1;
+      if (!sheets[index]) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = PER_ROW * PITCH;
+        sheets[index] = { canvas, c: canvas.getContext("2d") };
+      }
+      const [x, y] = [(cell % PER_ROW) * PITCH, Math.floor(cell / PER_ROW) * PITCH];
+      const { c } = sheets[index];
+      c.save();
+      c.translate(x + SMALL / 2, y + SMALL / 2);
+      paintStar(c, SMALL / 2, cluster, type);
+      c.restore();
+      place = cluster.places[type] = { sheet: sheets[index].canvas, index, x, y };
+    }
+    return place;
   }
 
   // Soft light in the project's colour, laid along its stretch of the arm.
@@ -103,5 +138,5 @@
     return canvas;
   }
 
-  Brain.sprites = { ROOM, surface, star, armGlow, flare, bulge, shade, glyph };
+  Brain.sprites = { ROOM, SMALL, surface, largeStar, small, armGlow, flare, bulge, shade, glyph };
 })(globalThis.Brain ??= {});
