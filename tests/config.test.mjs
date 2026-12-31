@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { dataDir, loadConfig } from "../hooks/lib/config.mjs";
+import { join, resolve } from "node:path";
+import { brainSettings, dataDir, loadConfig } from "../hooks/lib/config.mjs";
 import { existsSync } from "node:fs";
 import { defaults, fixture } from "./helpers.mjs";
 
@@ -68,6 +68,42 @@ test("new apps need no membership and only allow a tool or themselves as advisor
       configure({ tools, codePreference: [], hosts: { [app]: { mode: "single", advisor } } });
       assert.equal(loadConfig(home), null, `${app} ${advisor}`);
     }
+  }
+});
+
+test("the brain is off unless its settings are complete and correct", () => {
+  const off = { enabled: false, folders: [], error: null };
+  assert.deepEqual(brainSettings(defaults), off);
+  assert.deepEqual(brainSettings(null), off);
+  assert.deepEqual(brainSettings({ brain: { enabled: false } }), off);
+  assert.deepEqual(brainSettings({ brain: { enabled: true, sessions: { enabled: false } } }), { ...off, enabled: true });
+
+  const path = resolve("notes");
+  const folders = [{ path: join(path, "x", "..") }, { path: resolve("cards"), type: "card", project: " demo " }];
+  assert.deepEqual(brainSettings({ brain: { enabled: true, folders } }), {
+    enabled: true, error: null,
+    folders: [{ path, type: "lesson", project: null }, { path: resolve("cards"), type: "card", project: "demo" }],
+  });
+
+  const share = "server/share";
+  for (const brain of [null, true, [], {}, { enabled: "yes" }, { enabled: true, folders: {} },
+    ...[null, "notes", {}, { path: "" }, { path: 1 }, { path: "notes" }, { path: "//" + share }, { path: "\\\\server\\share" },
+      { path, type: "session" }, { path, type: null }, { path, project: "" }, { path, project: 1 },
+    ].map(folder => ({ enabled: true, folders: [folder] })),
+    { enabled: true, folders: [{ path }, { path: join(path, ".") }] }]) {
+    const { error, ...rest } = brainSettings({ brain });
+    assert.deepEqual(rest, { enabled: false, folders: [] }, JSON.stringify(brain));
+    assert.match(error, /^brain/, JSON.stringify(brain));
+  }
+});
+
+test("bad brain settings leave the hooks working", t => {
+  const { home, configure, invoke } = fixture(t);
+  for (const brain of [null, "on", { enabled: 1 }, { enabled: true, folders: [{ path: "relative" }] }]) {
+    configure({ brain });
+    assert.ok(loadConfig(home));
+    const event = { hook_event_name: "PreToolUse", session_id: "a", tool_name: "Agent", tool_input: {} };
+    assert.equal(invoke("plan-gate", event).permissionDecision, "deny");
   }
 });
 

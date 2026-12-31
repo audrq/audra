@@ -257,6 +257,35 @@ test("Claude Code doesn't inherit switches written for another app", () => {
   assert.deepEqual(states(mergeAnswers(partial, "claude", { mode: "single" })), keys.map(() => true));
 });
 
+test("the brain is only turned on by its own answer and keeps its settings", t => {
+  const { home } = fixture(t);
+  const file = path.join(home, "config.json");
+  const saveAs = (host, answers) => save({ host, answers, dir: home }).config.brain;
+  assert.equal("brain" in save({ host: "codex", answers: { mode: "single" }, dir: home }).config, false);
+  assert.equal("brain" in save({ host: "claude", answers: { mode: "single" }, dir: home }).config, false);
+
+  const folders = [{ path: path.join(home, "notes"), type: "lesson" }];
+  assert.deepEqual(saveAs("claude", { brain: { folders } }), { enabled: false, folders });
+  assert.deepEqual(saveAs("claude", { brain: { enabled: true } }), { enabled: true, folders });
+  assert.deepEqual(saveAs("codex", { mode: "subagents" }), { enabled: true, folders });
+  assert.deepEqual(saveAs("claude", { brain: { enabled: false } }), { enabled: false, folders });
+  assert.deepEqual(saveAs("claude", { brain: { folders: [] } }), { enabled: false, folders: [] });
+
+  const before = read(file);
+  for (const brain of [true, null, [], { enabled: "yes" }, { sessions: {} }, { folders: [{ path: "notes" }] }]) {
+    assert.throws(() => saveAs("claude", { brain }), { code: 2 }, JSON.stringify(brain));
+  }
+  assert.equal(read(file), before);
+
+  // Settings of a later version survive, and a broken value can be replaced but isn't touched on its own.
+  const withBrain = brain => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), brain }));
+  withBrain({ enabled: true, sessions: { enabled: true } });
+  assert.deepEqual(saveAs("claude", { brain: { enabled: false } }), { enabled: false, sessions: { enabled: true } });
+  withBrain("broken");
+  assert.equal(saveAs("claude", {}), "broken");
+  assert.deepEqual(saveAs("claude", { brain: { enabled: true } }), { enabled: true });
+});
+
 test("the command line saves, prints the table and never overwrites a broken config", t => {
   const { dir, home, env, configure } = fixture(t);
   const input = path.join(dir, "answers.json");

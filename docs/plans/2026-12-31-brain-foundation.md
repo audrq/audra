@@ -215,3 +215,61 @@ Tests, one file per module:
 - Tasks 2 to 5 can run in parallel after task 1. Task 6 can start immediately, because it uses injected functions and made-up data.
 - Fix the note fields and function signatures in task 1, since tasks 2 to 5 share them.
 - Send the page's author three requirements now: no inline script or style, `truncated` with loading per note, and `date: null` and `project: null` as valid values.
+
+## 11. Shared shapes and signatures
+
+Tasks 2 to 5 build on these. Where an earlier section differs, this one wins.
+
+```js
+// A note. Every field is always present; the text is redacted.
+{
+  type,       // "card" | "lesson" | "decision" | "session"
+  key,        // folded heading or decision text; may repeat within a source
+  project,    // project ID or null
+  title,      // heading, without the project name
+  text,       // Markdown with "\n" line ends
+  source,     // short label, never an absolute path
+  date,       // "YYYY-MM-DD" or null
+  tags,       // unique, without "#", in order of appearance
+  refs,       // list of { sourceKey, anchor }, { title } or { id }; anchor is the decoded link fragment or null
+}
+// Notes read from the store also have: id ("<type>_<12 hex>", "-2" and up when taken), sourceKey
+
+// A source, as listSources finds it.
+{
+  key, kind,                // kind: "card" | "lesson" | "folder", later "session"
+  path, label,              // absolute path; note.source
+  size, mtimeMs, ctimeMs,
+  parser,                   // number, raised when the parser for this kind changes
+  context,                  // hash of whatever else affects the notes: folder settings and known projects
+  type, project,            // for "folder": type of its notes, and the project fixed by the setting or null
+  fallback,                 // project ID from rules 3 to 5 of section 4, or null
+  defines,                  // { id, name } if the file is a project's card, otherwise null
+}
+```
+
+| Module | Signature |
+|---|---|
+| `text.mjs` | `fold(text)` → string; `words(text)` → `[{ word, start, end }]` |
+| `secrets.mjs` | `redact(text)` → string; `hasSecret(text)` → boolean; `REDACTED` |
+| `project-card.mjs` | `parseCard(text)` → `{ head, body }` or null; `writeAtomic(file, text, { mode })` |
+| `config.mjs` | `brainSettings(config)` → `{ enabled, folders: [{ path, type, project }], error }` |
+| `sources.mjs` | `listSources({ dir, folders })` → promise of `{ sources, projects: [{ id, name }], unreachable, warnings }` |
+| | `parseSource(source, { projects, cursor })` → promise of `{ notes, cursor, warnings }` |
+| `store.mjs` | `openStore(dir)` → promise of a store; `withLock(dir, fn)` → promise of the result of `fn`; `deleteIndex(dir)` → promise |
+| | `store.update(listing, parse, { full })` → promise of `{ added, changed, removed, unchanged, warnings }` |
+| | `store.revision`, `store.warnings`, `store.projects()` → `[{ id, name }]`, `store.notes()` → async iterator, `store.note(id)` → promise of a note or null |
+| `search.mjs` | `search(store, query, { project, type, limit = 10 }, rankers = [wordRanker])` → promise of the result in section 6 |
+| | `wordRanker.rank(query, { store, filter: { project, type }, limit })` → promise of `[{ id, score }]`, best first |
+| `graph.mjs` | `findLinks(notes, projects)` → `[{ from, to, reason }]`; `buildGraph({ notes, projects })` → `{ projects, notes, links }` |
+
+- **Words:** offsets are UTF-16 positions in the original, `end` exclusive. A compound name comes first as a whole, then as its parts, so entries overlap. Besides camel case, underscores separate parts: `gate` finds `plan_gate`. Skip parts inside the previous whole word when counting length or merging highlights.
+- **Folders:** in `listSources`, `dir` is the data directory and `folders` comes from `brainSettings`, which checks only the form of a path. `listSources` compares real paths with the data directory. In the store, `dir` is `<data dir>/brain`.
+- **Listing:** `unreachable` holds the key prefixes of folders that couldn't be read. The store keeps their sources; any other Markdown source missing from `sources` is removed.
+- **Parsing:** `parseSource` reads the file and does the redaction. `cursor` is null for Markdown. `update` calls `parse(source, cursor)`, so the caller passes `(source, cursor) => parseSource(source, { projects, cursor })`.
+- **Catalog:** each entry also holds `parser`, `context` and `defines`, and so does the source file. Without `context`, a changed folder setting or a new project would leave old notes in place, because the file itself didn't change. Without `defines`, a reader of the index wouldn't know project names.
+- **Lock:** `update` and `deleteIndex` expect the caller to hold the lock through `withLock`. A busy lock rejects with `code: "LOCKED"`. `openStore` never writes: with a broken catalog it rebuilds one in memory, and the next `update` saves it.
+- **Repeated notes:** `store.notes()` yields sources from the data directory first, keeps the order inside each source, and skips a note whose type, title and text it has already yielded.
+- **References:** `title` in a ref is folded. An anchor matches a note if `words` gives the same words for both. A ref without an anchor matches only a source with a single note.
+- **Rankers:** `rank` gets the store, which section 6 left out. `search` asks for all matches to fill `total`, then applies the limit. `search` only reads; updating first is the command line's job, and so are the warnings about it.
+- **Graph notes:** `id`, `type`, `project`, `title`, `text`, `source`, `date`, `tags`, and `truncated: true` only when shortened. A project named by a note but missing from `projects` is added with its ID as the name.

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dataDir } from "../hooks/lib/config.mjs";
+import { hasSecret } from "./secrets.mjs";
 
 export const HEADINGS = [
   "Purpose",
@@ -54,14 +55,9 @@ const COMMANDS = {
 const RULE_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"];
 const STALE_COMMITS = 100;
 const NOTES = new RegExp(`^${NOTES_HEADING}[ \\t]*\\r?$`, "im");
-const SECRETS = [
-  /-----BEGIN[A-Z0-9 ]*PRIVATE[ ]KEY/i,
-  /(?<![a-z0-9])sk-(?:ant-)?[a-z0-9_-]{12,}/i,
-  /(?:gh[pousr]_|github_pat_)[a-z0-9_]{12,}/i,
-  /AKIA[A-Z0-9]{16}|AIza[\w-]{20,}|xox[a-z]-[\w-]{10,}/i,
-  /eyJ[\w-]+\.[\w-]+\.[\w-]+/i,
-  /(?:password|token|secret|api[_-]?key)["']?\s*[:=]\s*["'][^"'\r\n]{8,}["']/i,
-];
+// Windows refuses to replace a file while a reader or virus scanner has it open.
+const BUSY = ["EPERM", "EACCES", "EBUSY"];
+const RETRY_MS = [10, 20, 40, 80, 160];
 
 export class CardError extends Error {
   constructor(message, code = 1) {
@@ -151,6 +147,16 @@ function requireProject(cwd) {
 
 export const cardPath = project => resolve(dataDir(), "projects", project.id + ".md");
 
+/** Splits a card into its header fields and the text below. Null when there is no header. */
+export function parseCard(text) {
+  const content = text.replace(/^\uFEFF/, "");
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(content);
+  if (!match) return null;
+  const head = Object.fromEntries(match[1].split(/\r?\n/)
+    .map(line => /^([^:]+):\s*(.*)$/.exec(line)).filter(Boolean).map(([, key, value]) => [key, value]));
+  return { head, body: content.slice(match[0].length).trim() };
+}
+
 /** Null when the project has no card. */
 function readCard(project) {
   const file = cardPath(project);
@@ -161,11 +167,9 @@ function readCard(project) {
     if (error.code === "ENOENT") return null;
     throw new CardError(`Couldn't read the card (${error.code}): ${file}`);
   }
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
-  if (!match) throw new CardError("The card has no header: " + file);
-  const head = Object.fromEntries(match[1].split(/\r?\n/)
-    .map(line => /^([^:]+):\s*(.*)$/.exec(line)).filter(Boolean).map(([, key, value]) => [key, value]));
-  return { file, text, head, body: text.slice(match[0].length).trim() };
+  const card = parseCard(text);
+  if (!card) throw new CardError("The card has no header: " + file);
+  return { file, text, ...card };
 }
 
 function requireCard(project) {
@@ -174,19 +178,33 @@ function requireCard(project) {
   return card;
 }
 
-export function writeAtomic(file, text) {
+function renameWithRetry(from, to, rename) {
+  for (const delay of [...RETRY_MS, null]) {
+    try {
+      return rename(from, to);
+    } catch (error) {
+      if (delay === null || !BUSY.includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+    }
+  }
+}
+
+/** Replaces the file in one step. The mode applies to the file, not to folders created for it. */
+export function writeAtomic(file, text, { mode, rename = renameSync } = {}) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(temp, text);
-    renameSync(temp, file);
+    // A leftover from a crash would keep its own mode.
+    rmSync(temp, { force: true });
+    writeFileSync(temp, text, { mode });
+    renameWithRetry(temp, file, rename);
   } finally {
     rmSync(temp, { force: true });
   }
 }
 
 function rejectSecrets(text) {
-  const line = text.split("\n").findIndex(row => SECRETS.some(pattern => pattern.test(row)));
+  const line = text.split("\n").findIndex(hasSecret);
   if (line >= 0) throw new CardError(`Line ${line + 1} looks like it holds a secret. Nothing was saved.`);
 }
 

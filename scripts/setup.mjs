@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ADVISORS, APPS, MODES,dataDir, isEnabled, loadConfig, valid } from "../hooks/lib/config.mjs";
+import { ADVISORS, APPS, MODES, brainSettings, dataDir, isEnabled, loadConfig, valid } from "../hooks/lib/config.mjs";
 import { writeAtomic } from "./project-card.mjs";
 import { agyBin, claudeBin, claudeEnv, resolveExe, runCommand } from "./quota.mjs";
 
@@ -18,6 +18,8 @@ const TOOLS = ["claude", "codex", "agy", "commandcode"];
 const SWITCHES = [
   "planGate", "requireAgentModel", "lessonsReminder", "titleReminder", "projectCards", "quotaCheck",
 ];
+// Not a switch: a first Claude Code setup turns every switch on, and the brain starts off.
+const BRAIN_KEYS = ["enabled", "folders"];
 const HOST_NAMES = {
   claude: "Claude Code", codex: "Codex", agy: "Antigravity", cursor: "Cursor (Grok Build)",
   copilot: "GitHub Copilot CLI", opencode: "OpenCode", other: "Other app",
@@ -134,6 +136,10 @@ function checkAnswers(answers) {
       if (!Array.isArray(value) || !value.every(app => APPS.includes(app))) {
         throw answerError(`removeHosts must be a list of: ${APPS.join(", ")}`);
       }
+    } else if (key === "brain") {
+      if (!isObject(value) || !Object.keys(value).every(name => BRAIN_KEYS.includes(name))) {
+        throw answerError(`brain must be an object with: ${BRAIN_KEYS.join(", ")}`);
+      }
     } else if (SWITCHES.includes(key)) {
       if (typeof value !== "boolean") throw answerError(`${key} must be true or false`);
     } else {
@@ -167,6 +173,13 @@ export function mergeAnswers(existing, host, answers) {
     for (const key of SWITCHES) config[key] = true;
   }
   for (const key of SWITCHES) if (key in answers) config[key] = answers[key];
+
+  if (answers.brain) {
+    // Keep what the answer leaves out, such as the folders when only turning the brain on or off.
+    config.brain = { enabled: false, ...(isObject(config.brain) ? config.brain : {}), ...answers.brain };
+    const { error } = brainSettings(config);
+    if (error) throw answerError(error);
+  }
 
   const previous = config.hosts?.[host];
   const mode = answers.mode ?? previous?.mode;

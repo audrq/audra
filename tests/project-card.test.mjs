@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { HEADINGS, NOTES_HEADING, WORKING_RULES } from "../scripts/project-card.mjs";
-import { root } from "./helpers.mjs";
+import { HEADINGS, NOTES_HEADING, WORKING_RULES, parseCard, writeAtomic } from "../scripts/project-card.mjs";
+import { fixture, root } from "./helpers.mjs";
 import { draft, projects } from "./project-helpers.mjs";
 
 test("a card goes from missing to current to stale", t => {
@@ -260,6 +260,54 @@ test("bad arguments exit with 2", t => {
     ["save", "--cwd", dir], ["status", "--cwd", path.join(dir, "none")]]) {
     assert.equal(run(...args).status, 2, args.join(" "));
   }
+});
+
+test("a card is parsed into its header and body", () => {
+  const card = "---\nproject: demo\nsource: https://example.com/a\ncommit:\n---\n\n## Purpose\n\nA: b\n---\n";
+  const expected = {
+    head: { project: "demo", source: "https://example.com/a", commit: "" }, body: "## Purpose\n\nA: b\n---",
+  };
+  assert.deepEqual(parseCard(card), expected);
+  assert.deepEqual(parseCard("\uFEFF" + card), expected);
+  assert.deepEqual(parseCard(card.replace(/\n/g, "\r\n")), { ...expected, body: expected.body.replace(/\n/g, "\r\n") });
+  for (const text of ["", "## Purpose\n", "---\nproject: demo\n", "\n" + card]) assert.equal(parseCard(text), null);
+});
+
+test("an atomic write replaces the file, creates folders and leaves nothing else", t => {
+  const { dir } = fixture(t);
+  const file = path.join(dir, "new folder", "a.json");
+  writeAtomic(file, "one");
+  writeAtomic(file, "iki ş", { mode: 0o600 });
+  assert.equal(fs.readFileSync(file, "utf8"), "iki ş");
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ["a.json"]);
+  if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test("an atomic write retries while the file is in use and then gives up cleanly", t => {
+  const { dir } = fixture(t);
+  const file = path.join(dir, "a.json");
+  writeAtomic(file, "old");
+  const failing = (code, times) => {
+    const rename = (from, to) => {
+      rename.calls += 1;
+      if (rename.calls <= times) throw Object.assign(new Error(code), { code });
+      fs.renameSync(from, to);
+    };
+    rename.calls = 0;
+    return rename;
+  };
+  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+    const rename = failing(code, 2);
+    writeAtomic(file, code, { rename });
+    assert.equal(rename.calls, 3);
+    assert.equal(fs.readFileSync(file, "utf8"), code);
+  }
+  assert.throws(() => writeAtomic(file, "never", { rename: failing("EBUSY", Infinity) }), { code: "EBUSY" });
+  const other = failing("ENOSPC", Infinity);
+  assert.throws(() => writeAtomic(file, "never", { rename: other }), { code: "ENOSPC" });
+  assert.equal(other.calls, 1);
+  assert.equal(fs.readFileSync(file, "utf8"), "EBUSY");
+  assert.deepEqual(fs.readdirSync(dir).filter(name => name.startsWith("a.json")), ["a.json"]);
 });
 
 test("the skills match the script's headings and worker rules", () => {
