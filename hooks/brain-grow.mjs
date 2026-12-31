@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJoined } from "../scripts/brain/store.mjs";
 import { SAFE_DIR } from "../scripts/programs.mjs";
-import { findProject, writeAtomic } from "../scripts/project-card.mjs";
+import { findProject, repositoryRoot, writeAtomic } from "../scripts/project-card.mjs";
 import { brainSettings, dataDir, folderProblem } from "./lib/config.mjs";
 import { projectHoldsData } from "./lib/project-data.mjs";
 import { AUTOMATED_PROMPT, runHook } from "./lib/run.mjs";
@@ -64,8 +64,10 @@ async function run(input, config) {
   const memory = memories ? memoryFolder(input.transcript_path) : null;
   // A damaged list gives null, and join repairs it.
   const joined = (await readJoined(path.join(home, "brain")))?.find(({ id }) => id === project.id);
-  // Memories can be turned on after the project has joined.
-  if (joined && (joined.memory || !memory)) return fs.rmSync(file, { force: true });
+  // Memories can be turned on after the project has joined, and its folder can move. Older lists don't hold the folder.
+  if (joined && (joined.memory || !memory) && (joined.root ?? null) === repositoryRoot(project, joined.root)) {
+    return fs.rmSync(file, { force: true });
+  }
   if (isJoining(file)) return;
 
   const isRetry = fs.existsSync(file);

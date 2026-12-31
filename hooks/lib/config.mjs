@@ -60,15 +60,15 @@ export function folderProblem(folder) {
 
 /**
  * Checks the brain settings apart from valid(), so a mistake here can't switch the hooks off.
- * Always returns { enabled, folders, grow, memories, error }. With an error everything is off and there are no folders.
+ * Always returns { enabled, folders, grow, memories, documents, error }. With an error everything is off and there are no folders.
  */
 export function brainSettings(config) {
-  const off = error => ({ enabled: false, folders: [], grow: false, memories: false, error });
+  const off = error => ({ enabled: false, folders: [], grow: false, memories: false, documents: false, error });
   const brain = config?.brain;
   if (brain === undefined) return off(null);
   if (!isObject(brain)) return off("brain must be an object");
   if (typeof brain.enabled !== "boolean") return off("brain.enabled must be true or false");
-  for (const key of ["grow", "memories"]) {
+  for (const key of ["grow", "memories", "documents"]) {
     if (brain[key] !== undefined && typeof brain[key] !== "boolean") return off(`brain.${key} must be true or false`);
   }
   const entries = brain.folders ?? [];
@@ -85,7 +85,10 @@ export function brainSettings(config) {
     seen.add(same);
     folders.push({ path, type: entry.type ?? "lesson", project: entry.project?.trim() ?? null });
   }
-  return { enabled: brain.enabled, folders, grow: brain.grow === true, memories: brain.memories === true, error: null };
+  return {
+    enabled: brain.enabled, folders, grow: brain.grow === true, memories: brain.memories === true,
+    documents: brain.documents === true, error: null,
+  };
 }
 
 export function loadConfig(dir = dataDir()) {

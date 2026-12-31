@@ -42,7 +42,7 @@
       reference: "Doğrudan bağlantı",
       mentions: name => name + " adı geçiyor",
       sharedTag: tag => "Ortak etiket: " + tag,
-      types: { card: "Kart", lesson: "Ders", decision: "Karar", session: "Oturum", memory: "Hafıza" },
+      types: { card: "Kart", lesson: "Ders", decision: "Karar", session: "Oturum", memory: "Hafıza", document: "Belge" },
       live: {
         searching: query => "Claude arıyor: " + query,
         found: n => n + " not bulundu",
@@ -99,7 +99,7 @@
       reference: "Direct link",
       mentions: name => "Mentions " + name,
       sharedTag: tag => "Shared tag: " + tag,
-      types: { card: "Card", lesson: "Lesson", decision: "Decision", session: "Session", memory: "Memory" },
+      types: { card: "Card", lesson: "Lesson", decision: "Decision", session: "Session", memory: "Memory", document: "Document" },
       live: {
         searching: query => "Claude is searching: " + query,
         found: n => n + (n === 1 ? " note found" : " notes found"),

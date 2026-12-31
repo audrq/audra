@@ -668,9 +668,11 @@ export async function openStore(dir) {
 
 const isJoinedProject = project => isObject(project) &&
   [project.id, project.name].every(value => typeof value === "string" && value.trim()) &&
-  (project.memory === null || typeof project.memory === "string");
+  (project.memory === null || typeof project.memory === "string") &&
+  // Lists from before 0.12.0 have no root. The next join adds it.
+  (project.root == null || typeof project.root === "string");
 
-/** The projects that joined the brain as [{ id, name, memory }], or null if the list is damaged. Never writes. */
+/** The projects that joined the brain as [{ id, name, memory, root }], or null if the list is damaged. Never writes. */
 export async function readJoined(dir) {
   let text;
   try {
@@ -699,7 +701,7 @@ export async function loadJoined(dir) {
   requireLock(root);
   const known = await readJoined(root);
   if (known) return { projects: known, warnings: [] };
-  const projects = (await openStore(root)).projects().map(({ id, name }) => ({ id, name, memory: null }));
+  const projects = (await openStore(root)).projects().map(({ id, name }) => ({ id, name, memory: null, root: null }));
   copyFileSync(join(root, JOINED), join(root, JOINED + ".bad"));
   writeJoined(root, projects);
   return {

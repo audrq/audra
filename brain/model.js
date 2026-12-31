@@ -2,7 +2,7 @@
 (Brain => {
   "use strict";
 
-  const TYPES = ["card", "decision", "lesson", "session", "memory"];
+  const TYPES = ["card", "decision", "lesson", "session", "memory", "document"];
   const PALETTE = [
     [255, 190, 112], [122, 190, 255], [120, 226, 190], [255, 142, 122], [214, 222, 128], [240, 158, 200],
     [110, 214, 232], [226, 178, 146],

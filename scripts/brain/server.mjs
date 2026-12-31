@@ -26,7 +26,7 @@ const MAX_QUERY_CHARS = 200;
 const MAX_NAME_CHARS = 200;
 export const MAX_FOUND = 20;
 export const MAX_ADDED = 500;
-const NOTE_ID = /^(?:card|lesson|decision|session|memory)_[\da-f]{12}(?:-\d{1,9})?$/;
+const NOTE_ID = /^(?:card|lesson|decision|session|memory|document)_[\da-f]{12}(?:-\d{1,9})?$/;
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const PAGE_TYPES = {

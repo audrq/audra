@@ -24,6 +24,8 @@ export const HEADINGS = [
   "Test and build commands",
   "Do not touch",
 ];
+// Recommended after Purpose, in English or Turkish. Older cards don't have it. The brain reads the documents it names.
+export const HOW_HEADINGS = ["How it works", "Nasıl çalışır"];
 export const NOTES_HEADING = "## User decisions and lessons";
 export const CARD_SECTION = "## Project card";
 export const WORKING_RULES = [
@@ -128,6 +130,34 @@ export function findProject(cwd) {
   const name = fileName((origin || main).replace(/[\\/]+$/, "").replace(/([\\/])?\.git$/i, "").split(/[\\/:]/).pop());
   const id = name + "-" + digest(sourceKey(source, !remote)).slice(0, 8);
   return { root: resolve(root), main, name, id, source };
+}
+
+/** Whether two paths are the same text. Windows ignores the case, and macOS may compose letters differently. */
+export function samePath(a, b) {
+  const plain = path => (process.platform === "win32" ? path.toLowerCase() : path).normalize("NFC");
+  return plain(a) === plain(b);
+}
+
+/**
+ * The folder to read a project's documents from: its main working tree, or a linked one if the main one has no files.
+ * `known` is kept while it holds a main working tree of the project, so two clones don't take turns.
+ * Null for a network folder.
+ */
+export function repositoryRoot(project, known = null) {
+  if (known && samePath(known, project.main)) return known;
+  const holder = path => {
+    try {
+      const found = findProject(path);
+      return found?.id === project.id && samePath(found.root, path) ? found : null;
+    } catch {
+      return null;
+    }
+  };
+  const old = known && holder(known);
+  if (old && samePath(old.main, known)) return known;
+  const hasMain = samePath(project.main, project.root) || holder(project.main);
+  const root = hasMain ? project.main : old ? known : project.root;
+  return /^[\\/]{2}/.test(root) ? null : root;
 }
 
 function requireProject(cwd) {
@@ -461,7 +491,14 @@ function main() {
     return state === "missing" ? 5 : 0;
   }
   if (args.command === "begin") console.log(begin(args.cwd));
-  if (args.command === "save") console.log(save(args));
+  if (args.command === "save") {
+    const file = save(args);
+    console.log(file);
+    const headings = HOW_HEADINGS.map(heading => "## " + heading.toLowerCase());
+    if (!readFileSync(file, "utf8").split("\n").some(line => headings.includes(line.trim().toLowerCase()))) {
+      console.error(`The card was saved without the recommended "${HOW_HEADINGS[0]}" section.`);
+    }
+  }
   if (args.command === "note") console.log(addNote(args.cwd, args.text) ? "Note added." : "The card already has that note.");
   if (args.command === "brief") {
     const { file, stale } = writeBrief(args);

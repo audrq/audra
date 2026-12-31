@@ -1,23 +1,26 @@
 // Finds the Markdown files the brain reads and turns them into notes. Never writes anything.
 import { createHash } from "node:crypto";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { NOTES_HEADING, findProject, inside, parseCard } from "../project-card.mjs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { HOW_HEADINGS, NOTES_HEADING, findProject, inside, parseCard } from "../project-card.mjs";
 import { REDACTED, redact } from "../secrets.mjs";
+import { MAX_DOCUMENTS, NETWORK, findDocuments, namedDocuments, pathCase } from "./documents.mjs";
 import { fold } from "./text.mjs";
 
 // Raise a number when the notes made from that kind of file change.
-const PARSERS = { card: 2, lesson: 2, folder: 2, memory: 1 };
+const PARSERS = { card: 2, lesson: 2, folder: 2, memory: 1, document: 1 };
 const MAX_BYTES = 1024 * 1024;
 const MAX_FILES = 20_000;
 const MAX_NOTES = 5_000;
+// With 30 documents, a project's documents stay below the limit of a single file.
+const MAX_DOCUMENT_NOTES = 100;
 const MAX_TITLE = 80;
 
-const NETWORK = /^[\\/]{2}/;
 const MARKDOWN = /\.md$/i;
 // Only a table of contents for the other memory files.
 const MEMORY_INDEX = /^memory\.md$/i;
 const DECISIONS = fold(NOTES_HEADING.slice(3));
+const HOW = HOW_HEADINGS.map(fold);
 const DATE = String.raw`(\d{4}-\d{2}-\d{2})`;
 const LEADING_DATE = new RegExp(String.raw`^([*_]{0,2})${DATE}(?![\da-z]):?\1?[ \t]*[:–—-]?[ \t]*`, "i");
 const LABELLED_DATE = new RegExp(
@@ -27,14 +30,12 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TAGS_LINE = /^[\s>]*(?:[-*+][ \t]+)?[*_]{2}tags(?::[*_]{2}|[*_]{2}:)(.*)$/i;
 const INLINE_TAG = /(?<!\S)#(\p{L}[\p{L}\p{N}\p{M}]*(?:[_/-]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/gu;
 const HEX_COLOUR = /^(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
-const NOTE_ID = /\b(?:card|lesson|decision|session|memory)_[\da-f]{12}(?:-\d+)?(?!\w)/g;
+const NOTE_ID = /\b(?:card|lesson|decision|session|memory|document)_[\da-f]{12}(?:-\d+)?(?!\w)/g;
 const WIKI_LINK = /\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g;
 const LINK_TARGET = /\]\([ \t]*(?:<([^<>]*)>|([^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*))/g;
 
 const slashes = path => path.split(sep).join("/");
 
-// Windows ignores case in paths.
-const pathCase = path => (process.platform === "win32" ? path.toLowerCase() : path);
 /** The source key of a file outside the data directory. */
 const pathKey = path => pathCase(slashes(resolve(path)).replace(/\/$/, ""));
 
@@ -44,11 +45,13 @@ const pathKey = path => pathCase(slashes(resolve(path)).replace(/\/$/, ""));
 const readError = (label, code) =>
   Object.assign(new Error(`${label}: couldn't be read (${code ?? "unknown error"})`), { code });
 
-async function readText({ path, label }) {
+async function readText({ path, label, document }) {
   try {
+    // The path of a document is its real path. A folder on the way may have become a link since it was checked.
+    if (document && await realpath(path) !== path) throw readError(label, "NOT_A_FILE");
     // The file may have changed since it was listed.
     const info = await lstat(path);
-    if (!info.isFile()) throw readError(label, "NOT_A_FILE");
+    if (!info.isFile() || (document && info.nlink > 1)) throw readError(label, "NOT_A_FILE");
     if (info.size > MAX_BYTES) throw readError(label, "TOO_LARGE");
     const bytes = await readFile(path);
     // Windows PowerShell writes UTF-16. Read as UTF-8, it would hide secrets from the patterns.
@@ -194,13 +197,15 @@ async function checkFolder(folder, dir) {
 
 const contextOf = values => createHash("sha256").update(JSON.stringify(values)).digest("hex").slice(0, 16);
 
-function makeSource(kind, { rel, ...file }, { type = kind, project = null, fallback = null, defines = null }, projects, joined) {
-  // A card in the data directory doesn't depend on the other projects.
-  const known = kind === "card" ? [] : projects.map(({ id, name }) => [id, name]).sort();
+function makeSource(kind, { rel, ...file }, { type = kind, project = null, fallback = null, defines = null, document }, projects, joined) {
+  // A card in the data directory and the documents it names don't depend on the other projects.
+  const alone = ["card", "document"].includes(kind);
+  const known = alone ? [] : projects.map(({ id, name }) => [id, name]).sort();
   return {
-    ...file, kind, parser: PARSERS[kind], type, project, fallback, defines,
+    // Audra 0.11 may share the index. It keeps notes of kinds it doesn't know for good, but clears folders it doesn't list.
+    ...file, kind: kind === "document" ? "folder" : kind, parser: PARSERS[kind], type, project, fallback, defines, ...(document && { document }),
     context: contextOf([file.label, type, project, fallback, defines, known,
-      ...(joined && kind !== "card" ? [[...joined].sort()] : [])]),
+      ...(joined && !alone ? [[...joined].sort()] : []), ...(document ? [document.card] : [])]),
   };
 }
 
@@ -220,12 +225,40 @@ function segmentProject(label, projects) {
   return matches.length === 1 ? matches[0].id : null;
 }
 
+const documentKey = (id, rel) => `documents/${id}/${pathCase(rel)}`;
+
+/** The first "How it works" section of a card as { heading, paths }, or null. */
+function howItWorks(body) {
+  const section = splitSections(markCode(body)).sections.find(({ title }) => HOW.includes(fold(title)));
+  return section ? { heading: section.title, paths: namedDocuments(joinLines(section.lines.filter(({ code }) => !code))) } : null;
+}
+
+/** Lists the documents that the card of one joined project names. Adds to unreachable and warnings. */
+async function listDocuments({ id, name, root, card, body, dir }, { unreachable, warnings }) {
+  const how = howItWorks(body);
+  if (!how?.paths.length) return [];
+  const found = await findDocuments({ id, root, dir, paths: how.paths, maxBytes: MAX_BYTES });
+  unreachable.push(...found.waiting.map(rel => documentKey(id, rel)));
+  const label = "documents of " + name;
+  // A project from an older list has no folder yet, and that needs no warning.
+  if (found.waiting.length && root) warnings.push(`${label}: ${found.waiting.length} couldn't be checked now`);
+  if (found.skipped) warnings.push(`${label}: skipped ${found.skipped} that are missing, too large, ignored by Git or not allowed`);
+  if (found.over) warnings.push(`${label}: only the first ${MAX_DOCUMENTS} were read, ${found.over} were skipped`);
+  const document = { root: found.root, card: { sourceKey: card, anchor: how.heading } };
+  return found.files.map(file => [
+    { ...file, key: documentKey(id, file.rel), label: redact(`${name}/${file.rel}`) }, { project: id, document },
+  ]);
+}
+
 /**
  * Lists every Markdown source with the projects they define. The first sources are those of the data directory.
- * joined: [{ id, name, memory }]. With grow, sources of other projects are left out without a warning. If only the file
- * itself names its project, parseSource decides. With memories, the memory folders of joined projects are listed too.
+ * joined: [{ id, name, memory, root }]. With grow, sources of other projects are left out without a warning. If only the file
+ * itself names its project, parseSource decides. With memories, the memory folders of joined projects are listed too,
+ * and with documents the documents that their cards name.
  */
-export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joined = [], grow = false, memories = false }) {
+export async function listSources({
+  dir, folders = [], maxFiles = MAX_FILES, joined = [], grow = false, memories = false, documents = false,
+}) {
   if (grow && !joined.length) return { sources: [], projects: [], unreachable: [], warnings: [] };
   const members = grow ? new Set(joined.map(({ id }) => id)) : null;
   const data = resolve(dir);
@@ -240,9 +273,9 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
     return found.files;
   };
   // Null for a file that can't be read now. Its notes stay until it can.
-  const readHead = async (file, quiet = false) => {
+  const readParts = async (file, quiet = false) => {
     try {
-      return splitFrontMatter(await readText(file)).head;
+      return splitFrontMatter(await readText(file));
     } catch (error) {
       if (quiet) return null;
       unreachable.push(file.key);
@@ -252,14 +285,22 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
   };
 
   const cards = [];
+  const bodies = new Map();
   for (const file of await collect(dataRoot(data, "projects"))) {
     const id = redact(file.rel.replace(MARKDOWN, ""));
     const left = members !== null && !members.has(id);
-    const head = await readHead(file, left);
+    const parts = await readParts(file, left);
+    const head = parts?.head;
     const defines = { id, name: (head && namedProject(head)) || id };
     // The names of the other projects still tell which project a lesson means.
     projects.push(defines);
     if (head && !left) cards.push([file, { project: id, defines }]);
+    if (head) bodies.set(id, { card: file.key, name: defines.name, body: parts.body });
+  }
+  // Without its card nobody knows which documents a project has, so their notes wait for it.
+  if (documents) {
+    const missing = unreachable.filter(key => key.startsWith("projects/"));
+    unreachable.push(...missing.map(key => key.replace("projects/", "documents/").replace(MARKDOWN, "/")));
   }
   // A project can join before it has a card.
   for (const { id, name } of joined) if (!projects.some(project => project.id === id)) projects.push({ id, name });
@@ -277,6 +318,7 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
   // With nested folders, a file belongs to the innermost one.
   roots.sort((a, b) => b.real.length - a.real.length);
   const seen = new Set();
+  const listed = new Set();
   const extra = [];
   for (const { folder, root, real, left } of roots) {
     const files = (await collect(root, left)).filter(({ rel }) => {
@@ -285,6 +327,7 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
     });
     // Only now, so that a folder around it doesn't list the same files.
     if (left) continue;
+    for (const { rel } of files) listed.add(pathKey(join(real, rel)));
     const { type, project } = folder;
     if (type === "memory") {
       const facts = files.filter(({ rel }) => !MEMORY_INDEX.test(rel));
@@ -297,7 +340,7 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
     }
     for (const file of files) {
       const stem = redact(basename(file.rel).replace(MARKDOWN, ""));
-      const head = await readHead(file, !hasJoined(members, projects, stem));
+      const head = (await readParts(file, !hasJoined(members, projects, stem)))?.head;
       if (!head || !hasJoined(members, projects, namedProject(head) || stem)) continue;
       const fallback = projectId(stem, projects);
       // A new project is needed only if the notes will use it.
@@ -306,6 +349,11 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
       if (defines) projects.push(defines);
       extra.push([file, { type, fallback, defines }]);
     }
+  }
+
+  const named = [];
+  for (const { id, root = null } of documents ? joined : []) {
+    if (bodies.has(id)) named.push(...await listDocuments({ id, root, dir: data, ...bodies.get(id) }, { unreachable, warnings }));
   }
 
   const git = new Map();
@@ -322,6 +370,9 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
       const fallback = path && !values.project ? guess(file.label, path) : values.fallback;
       return makeSource(values.type === "memory" ? "memory" : "folder", file, { ...values, fallback }, projects, members);
     }),
+    // A folder the user named wins over a card that points into it.
+    ...named.filter(([{ path }]) => !listed.has(pathKey(path)))
+      .map(([file, values]) => makeSource("document", file, values, projects, members)),
   ];
   return { sources, projects, unreachable, warnings };
 }
@@ -494,6 +545,10 @@ function linkedKey(source, file) {
     const key = slashes(relative(source.path.slice(0, -source.key.length), target));
     if (/^(?:projects|lessons)\//.test(key)) return key;
   }
+  if (source.document) {
+    const rel = relative(source.document.root, target);
+    if (rel.split(sep)[0] !== ".." && !isAbsolute(rel)) return documentKey(source.project, slashes(rel));
+  }
   return pathKey(target);
 }
 
@@ -570,6 +625,22 @@ function memoryNote(source, head, body) {
   return text ? [{ type: "memory", title: field("name") || basename(source.path).replace(MARKDOWN, ""), text }] : [];
 }
 
+/** One note per section, and one for the text above them. Each title starts with the title of the document. */
+function documentNotes(source, body) {
+  const { intro, sections } = splitSections(markCode(body));
+  const top = intro.findIndex(line => headingOf(line)?.level === 1);
+  const name = shortTitle(top < 0 ? basename(source.path).replace(MARKDOWN, "") : headingOf(intro[top]).title);
+  return [{ title: name, lines: intro.filter((_, i) => i !== top) },
+    ...sections.map(({ title, lines }) => ({ title: `${name}: ${shortTitle(title)}`, section: title, lines }))]
+    .filter(({ lines }) => hasContent(lines))
+    .map(({ lines, ...part }) => ({ ...part, type: "document", text: joinLines(lines) }));
+}
+
+function partsOf(source, head, body) {
+  if (source.kind === "memory") return memoryNote(source, head, body);
+  return source.document ? documentNotes(source, body) : splitNotes(source, body);
+}
+
 /**
  * Reads one source from listSources. Rejects if the file can't be read, so the caller can keep its old notes.
  * joined: the IDs of the joined projects if only their notes are wanted.
@@ -580,7 +651,7 @@ export async function parseSource(source, { projects = [], joined = null } = {})
   const label = owned ? source.label : "A file of an unknown project";
   let content;
   try {
-    content = await readText({ path: source.path, label });
+    content = await readText({ path: source.path, label, document: source.document });
   } catch (error) {
     throw Object.assign(error, { label });
   }
@@ -592,23 +663,25 @@ export async function parseSource(source, { projects = [], joined = null } = {})
   if (!hasJoined(joined, projects, source.project ?? named, source.fallback)) return { notes: [], cursor: null, warnings: [] };
   const project = source.project ?? (named ? projectId(named, projects) : source.fallback);
 
-  const parts = source.kind === "memory" ? memoryNote(source, head, body) : splitNotes(source, body);
-  const warnings = parts.length > MAX_NOTES
-    ? [`${source.label}: only the first ${MAX_NOTES} of ${parts.length} notes were read`] : [];
-  const notes = parts.slice(0, MAX_NOTES).map(part => {
+  const parts = partsOf(source, head, body);
+  const most = source.document ? MAX_DOCUMENT_NOTES : MAX_NOTES;
+  const warnings = parts.length > most
+    ? [`${source.label}: only the first ${most} of ${parts.length} notes were read`] : [];
+  const notes = parts.slice(0, most).map(part => {
     // Taking Markdown marks out of a title can complete a pattern.
     const title = redact(part.title);
     const lines = [{ text: title, code: false }, ...markCode(part.text)];
     return {
       type: part.type,
-      key: fold(part.type === "decision" ? part.text : title),
+      // A document's sections are linked to by their own heading.
+      key: fold(part.type === "decision" ? part.text : part.section ?? title),
       project,
       title,
       text: part.text,
       source: source.label,
       date: part.date ?? ownDate(lines) ?? headDate(head),
       tags: uniqueBy([...tags, ...findTags(lines)], fold),
-      refs: findRefs(lines, source),
+      refs: [...(source.document ? [source.document.card] : []), ...findRefs(lines, source)],
     };
   });
   return { notes, cursor: null, warnings };
