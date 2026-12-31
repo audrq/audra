@@ -85,6 +85,27 @@ button {
   outline-offset: -3px;
 }
 
+#names {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+/* The canvas handles the pointer, so a drag can start on a name; the buttons are for the keyboard. */
+.name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 260px;
+  overflow: hidden;
+  font: 600 17px/24px var(--serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+}
+
 #tip {
   position: fixed;
   top: 0;
@@ -280,6 +301,58 @@ button:hover,
   color: var(--ink);
 }
 
+#sample {
+  align-self: center;
+  padding: 1px 8px;
+  border: 1px solid var(--star);
+  border-radius: 2px;
+  color: var(--star);
+}
+
+/* Notice */
+
+#notice {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: min(420px, calc(100vw - 32px));
+  padding: 22px 26px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--star);
+  border-radius: 2px;
+  background: var(--surface);
+  transform: translate(-50%, -50%);
+}
+
+#notice.small {
+  top: auto;
+  bottom: 56px;
+  padding: 12px 18px;
+  transform: translateX(-50%);
+}
+
+#notice-title {
+  margin-bottom: 6px;
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+#notice.small #notice-title {
+  margin-bottom: 0;
+  font-size: 16px;
+}
+
+#notice-text {
+  color: var(--soft);
+}
+
+#notice-reload {
+  min-height: 32px;
+  margin-top: 10px;
+  color: var(--star);
+}
+
 /* Note */
 
 #panel {
@@ -331,6 +404,12 @@ button:hover,
   line-height: 1.65;
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+
+#note-more {
+  margin-top: 12px;
+  color: var(--quiet);
+  font-size: var(--small);
 }
 
 #note-facts {
@@ -409,6 +488,16 @@ button:hover,
     display: none;
   }
 
+  .name {
+    max-width: 170px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  #notice.small {
+    bottom: 100px;
+  }
+
   #edge {
     flex-direction: column-reverse;
     gap: 4px;
@@ -427,7 +516,8 @@ button:hover,
 
   #controls button,
   #close,
-  #clear {
+  #clear,
+  #notice-reload {
     min-height: 44px;
   }
 

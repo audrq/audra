@@ -1,5 +1,5 @@
-// Made-up notes for judging the look of the page. The local server will supply the same shape later.
-(function () {
+// Made-up notes, loaded only when the page has no server. The server gives the same shape.
+(Brain => {
   "use strict";
 
   const SEED = 20417;
@@ -168,5 +168,5 @@
     if (to !== from) link(from, to, "Ortak etiket: " + from.tags[0]);
   }
 
-  window.BRAIN_DATA = { projects: PROJECTS.map(([id, name]) => ({ id, name })), notes, links };
-})();
+  Brain.sampleData = { projects: PROJECTS.map(([id, name]) => ({ id, name })), notes, links };
+})(globalThis.Brain ??= {});

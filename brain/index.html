@@ -10,14 +10,15 @@
   <link rel="stylesheet" href="galaxy.css">
 </head>
 <body>
-  <!-- Visible text comes from the STRINGS object in galaxy.js. -->
+  <!-- Visible text comes from the STRINGS object in strings.js. -->
   <canvas id="sky" tabindex="0" role="application" data-label="skyLabel"></canvas>
+  <div id="names" role="group" data-label="namesLabel" hidden></div>
   <div id="tip" aria-hidden="true" hidden><span id="tip-title"></span><span id="tip-meta"></span></div>
 
-  <search id="finder">
+  <search id="finder" hidden>
     <div id="field">
       <button id="scope" type="button" hidden></button>
-      <input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"
+      <input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results" maxlength="500"
         autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-label="search" data-placeholder="search">
       <kbd id="slash" aria-hidden="true">/</kbd>
       <button id="clear" type="button" data-text="clear" hidden></button>
@@ -28,9 +29,10 @@
     </div>
   </search>
 
-  <footer id="edge">
+  <footer id="edge" hidden>
     <ul id="legend" data-label="legend"></ul>
     <div id="controls">
+      <span id="sample" data-text="sample" hidden></span>
       <button id="motion" type="button"></button>
       <button id="reset" type="button" data-text="reset"></button>
     </div>
@@ -41,12 +43,32 @@
     <p id="note-kind"></p>
     <h1 id="note-title" tabindex="-1"></h1>
     <p id="note-text"></p>
+    <p id="note-more" role="status" hidden></p>
     <dl id="note-facts"></dl>
     <h2 id="links-title"></h2>
     <ul id="note-links"></ul>
   </aside>
 
-  <script src="sample-data.js"></script>
+  <section id="notice" role="status" hidden>
+    <h2 id="notice-title"></h2>
+    <p id="notice-text"></p>
+    <button id="notice-reload" type="button" data-text="reload" hidden></button>
+  </section>
+
+  <script src="base.js"></script>
+  <script src="strings.js"></script>
+  <script src="layout.js"></script>
+  <script src="model.js"></script>
+  <script src="pacer.js"></script>
+  <script src="connection.js"></script>
+  <script src="sprites.js"></script>
+  <script src="disc.js"></script>
+  <script src="camera.js"></script>
+  <script src="names.js"></script>
+  <script src="scene.js"></script>
+  <script src="finder.js"></script>
+  <script src="panel.js"></script>
+  <script src="pointer.js"></script>
   <script src="galaxy.js"></script>
 </body>
 </html>
