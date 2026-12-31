@@ -1,0 +1,548 @@
+// Finds the Markdown files the brain reads and turns them into notes. Never writes anything.
+import { createHash } from "node:crypto";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { NOTES_HEADING, findProject, inside, parseCard } from "../project-card.mjs";
+import { REDACTED, redact } from "../secrets.mjs";
+import { fold } from "./text.mjs";
+
+// Raise a number when the notes made from that kind of file change.
+const PARSERS = { card: 1, lesson: 1, folder: 1 };
+const MAX_BYTES = 1024 * 1024;
+const MAX_FILES = 20_000;
+const MAX_TITLE = 80;
+
+const NETWORK = /^[\\/]{2}/;
+const MARKDOWN = /\.md$/i;
+const DECISIONS = fold(NOTES_HEADING.slice(3));
+const DATE = String.raw`(\d{4}-\d{2}-\d{2})`;
+const LEADING_DATE = new RegExp(String.raw`^([*_]{0,2})${DATE}(?![\da-z]):?\1?[ \t]*[:–—-]?[ \t]*`, "i");
+const LABELLED_DATE = new RegExp(
+  String.raw`^[\s>]*(?:[-*+][ \t]+)?[*_]{0,2}[^\s:*_\d][^:*_\d]{0,40}[*_]{0,2}:[*_]{0,2}[ \t]*${DATE}$`);
+const BULLET = /^( {0,3})[-*+][ \t]+(\S.*)$/;
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const TAGS_LINE = /^[\s>]*(?:[-*+][ \t]+)?[*_]{2}tags(?::[*_]{2}|[*_]{2}:)(.*)$/i;
+const INLINE_TAG = /(?<!\S)#(\p{L}[\p{L}\p{N}\p{M}]*(?:[_/-]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/gu;
+const HEX_COLOUR = /^(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+const NOTE_ID = /\b(?:card|lesson|decision|session)_[\da-f]{12}(?:-\d+)?(?!\w)/g;
+const WIKI_LINK = /\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g;
+const LINK_TARGET = /\]\([ \t]*(?:<([^<>]*)>|([^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*))/g;
+
+const slashes = path => path.split(sep).join("/");
+
+// Windows ignores case in paths.
+const pathCase = path => (process.platform === "win32" ? path.toLowerCase() : path);
+/** The source key of a file outside the data directory. */
+const pathKey = path => pathCase(slashes(resolve(path)).replace(/\/$/, ""));
+
+// Reading
+
+// Messages can reach a model, and Node's own would show the absolute path.
+const readError = (label, code) =>
+  Object.assign(new Error(`${label}: couldn't be read (${code ?? "unknown error"})`), { code });
+
+async function readText({ path, label }) {
+  try {
+    // The file may have changed since it was listed.
+    const info = await lstat(path);
+    if (!info.isFile()) throw readError(label, "NOT_A_FILE");
+    if (info.size > MAX_BYTES) throw readError(label, "TOO_LARGE");
+    const bytes = await readFile(path);
+    // Windows PowerShell writes UTF-16. Read as UTF-8, it would hide secrets from the patterns.
+    const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8";
+    // The decoder also drops the byte order mark.
+    return redact(new TextDecoder(encoding).decode(bytes).replace(/\r\n?/g, "\n"));
+  } catch (error) {
+    throw readError(label, error.code);
+  }
+}
+
+const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+
+function splitFrontMatter(text) {
+  // The added line end also accepts a file that stops right after its header.
+  const card = parseCard(text + "\n");
+  const head = Object.fromEntries(Object.entries(card?.head ?? {})
+    .map(([key, value]) => [key.trim().toLowerCase(), unquote(value)]));
+  // Without any field it's text between two horizontal rules.
+  if (!Object.keys(head).length) return { head: {}, tags: [], body: text };
+  const lines = text.slice(0, text.indexOf("\n---", 3)).split("\n");
+  return { head, tags: frontMatterTags(head, lines), body: card.body };
+}
+
+function frontMatterTags(head, lines) {
+  if (head.tags) return listedTags(head.tags.replace(/^\[(.*)\]$/, "$1"));
+  const at = lines.findIndex(line => /^tags:\s*$/i.test(line));
+  if (at < 0) return [];
+  const tags = [];
+  for (const line of lines.slice(at + 1)) {
+    const item = /^\s*-\s+(.+)$/.exec(line);
+    if (!item) break;
+    tags.push(...listedTags(item[1]));
+  }
+  return tags;
+}
+
+function listedTags(value) {
+  const text = value.replaceAll(REDACTED, "");
+  return text.split(/(?:^|\s)#/.test(text) ? /[,\s]/ : ",").map(tag => unquote(tag).replace(/^#/, "")).filter(Boolean);
+}
+
+/** The project ID for a name or an ID: null if the name is ambiguous, the name itself if it's unknown. */
+function projectId(name, projects) {
+  if (projects.some(({ id }) => id === name)) return name;
+  const matches = projects.filter(project => [project.id, project.name].some(value => fold(value) === fold(name)));
+  return matches.length ? (matches.length === 1 ? matches[0].id : null) : name;
+}
+
+const namedProject = head => /^(?:null|~)?$/i.test(head.project ?? "") ? null : head.project;
+
+// Listing
+
+/** Lists the Markdown files under one root. Whatever can't be read ends up in unreachable, so its notes are kept. */
+async function walk(root, maxFiles) {
+  const found = { files: [], unreachable: [], warnings: [] };
+  let count = 0;
+  let links = 0;
+  let large = 0;
+  const failed = (key, label, error) => {
+    found.unreachable.push(key);
+    found.warnings.push(readError(label, error.code).message);
+  };
+
+  async function addFile(path, rel) {
+    const key = root.key(rel);
+    const label = redact(`${root.label}/${rel}`);
+    try {
+      const { size, mtimeMs, ctimeMs } = await lstat(path);
+      if (size > MAX_BYTES) large += 1;
+      else found.files.push({ key, path, label, rel, size, mtimeMs, ctimeMs });
+    } catch (error) {
+      failed(key, label, error);
+    }
+  }
+
+  async function visit(folder, rel) {
+    let entries;
+    try {
+      entries = await readdir(folder, { withFileTypes: true });
+    } catch (error) {
+      if (root.optional && !rel && error.code === "ENOENT") return;
+      return failed(root.key(rel), redact(`${root.label}/${rel}`).replace(/\/$/, ""), error);
+    }
+    // A fixed order makes the file limit cut at the same place every time.
+    entries.sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const entry of entries) {
+      if (count > maxFiles) return;
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const path = join(folder, entry.name);
+      if (entry.isSymbolicLink()) links += 1;
+      else if (entry.isDirectory()) {
+        if (!root.flat) await visit(path, `${rel}${entry.name}/`);
+      } else if (entry.isFile() && ++count <= maxFiles && MARKDOWN.test(entry.name)) await addFile(path, rel + entry.name);
+    }
+  }
+
+  await visit(root.path, "");
+  const label = redact(root.label);
+  if (links) found.warnings.push(`${label}: skipped ${links} link(s)`);
+  if (large) found.warnings.push(`${label}: skipped ${large} file(s) over 1 MB`);
+  if (count > maxFiles) found.warnings.push(`${label}: stopped after ${maxFiles} files, the rest was skipped`);
+  return found;
+}
+
+const dataRoot = (dir, name) =>
+  ({ path: join(dir, name), key: rel => `${name}/${rel}`, label: name, optional: true, flat: name === "projects" });
+
+/** The folder with its real path, or the reason it can't be used. */
+async function checkFolder(folder, dir) {
+  const path = resolve(folder.path);
+  const label = basename(path) || "folder";
+  const root = { path, key: rel => `${pathKey(path)}/${pathCase(rel)}`, label };
+  if (NETWORK.test(folder.path)) return { problem: `${redact(label)}: network folders aren't supported` };
+  if (inside(dir, path) || inside(path, dir)) {
+    return { problem: `${redact(label)}: a folder can't contain the Audra data directory or lie inside it` };
+  }
+  let real = path;
+  try {
+    real = await realpath(path);
+  } catch {
+    // The walk reports a folder that can't be reached.
+  }
+  // A link or a mapped drive can lead to the network too.
+  if (NETWORK.test(real)) return { problem: `${redact(label)}: network folders aren't supported` };
+  return { folder, root, real };
+}
+
+const contextOf = values => createHash("sha256").update(JSON.stringify(values)).digest("hex").slice(0, 16);
+
+function makeSource(kind, { rel, ...file }, { type = kind, project = null, fallback = null, defines = null }, projects) {
+  // A card in the data directory doesn't depend on the other projects.
+  const known = kind === "card" ? [] : projects.map(({ id, name }) => [id, name]).sort();
+  return {
+    ...file, kind, parser: PARSERS[kind], type, project, fallback, defines,
+    context: contextOf([file.label, type, project, fallback, defines, known]),
+  };
+}
+
+function gitProject(path, projects) {
+  try {
+    const id = findProject(path)?.id;
+    return projects.some(project => project.id === id) ? id : null;
+  } catch {
+    // Git is missing or refuses the folder. The other rules still apply.
+    return null;
+  }
+}
+
+function segmentProject(label, projects) {
+  const segments = new Set(label.split("/").slice(0, -1).map(fold));
+  const matches = projects.filter(({ id, name }) => segments.has(fold(id)) || segments.has(fold(name)));
+  return matches.length === 1 ? matches[0].id : null;
+}
+
+/** Lists every Markdown source with the projects they define. The first sources are those of the data directory. */
+export async function listSources({ dir, folders = [], maxFiles = MAX_FILES }) {
+  const data = resolve(dir);
+  const projects = [];
+  const unreachable = [];
+  const warnings = [];
+  const collect = async root => {
+    const found = await walk(root, maxFiles);
+    unreachable.push(...found.unreachable);
+    warnings.push(...found.warnings);
+    return found.files;
+  };
+  // Null for a file that can't be read now. Its notes stay until it can.
+  const readHead = async file => {
+    try {
+      return splitFrontMatter(await readText(file)).head;
+    } catch (error) {
+      unreachable.push(file.key);
+      warnings.push(error.message);
+      return null;
+    }
+  };
+
+  const cards = [];
+  for (const file of await collect(dataRoot(data, "projects"))) {
+    const head = await readHead(file);
+    const id = redact(file.rel.replace(MARKDOWN, ""));
+    const defines = { id, name: (head && namedProject(head)) || id };
+    projects.push(defines);
+    if (head) cards.push([file, { project: id, defines }]);
+  }
+  const lessons = await collect(dataRoot(data, "lessons"));
+
+  const roots = [];
+  for (const folder of folders) {
+    const checked = await checkFolder(folder, data);
+    if (checked.problem) warnings.push(checked.problem);
+    else roots.push(checked);
+  }
+  // With nested folders, a file belongs to the innermost one.
+  roots.sort((a, b) => b.real.length - a.real.length);
+  const seen = new Set();
+  const extra = [];
+  for (const { folder, root, real } of roots) {
+    const files = (await collect(root)).filter(({ rel }) => {
+      const key = pathKey(join(real, rel));
+      return !seen.has(key) && seen.add(key);
+    });
+    const { type, project } = folder;
+    if (type !== "card" || project) {
+      extra.push(...files.map(file => [file, { type, project }, root.path]));
+      continue;
+    }
+    for (const file of files) {
+      const head = await readHead(file);
+      if (!head) continue;
+      const stem = redact(basename(file.rel).replace(MARKDOWN, ""));
+      const fallback = projectId(stem, projects);
+      // A new project is needed only if the notes will use it.
+      const isNew = !namedProject(head) && fallback !== null && !projects.some(({ id }) => id === fallback);
+      const defines = isNew ? { id: stem, name: stem } : null;
+      if (defines) projects.push(defines);
+      extra.push([file, { type, fallback, defines }]);
+    }
+  }
+
+  const git = new Map();
+  const guess = (label, path) => {
+    if (!projects.length) return null;
+    if (!git.has(path)) git.set(path, gitProject(path, projects));
+    return git.get(path) ?? segmentProject(label, projects);
+  };
+  const sources = [
+    ...cards.map(([file, values]) => makeSource("card", file, values, projects)),
+    ...lessons.map(file => makeSource("lesson", file, {}, projects)),
+    ...extra.map(([file, values, path]) => {
+      const fallback = path && !values.project ? guess(file.label, path) : values.fallback;
+      return makeSource("folder", file, { ...values, fallback }, projects);
+    }),
+  ];
+  return { sources, projects, unreachable, warnings };
+}
+
+// Markdown
+
+/** Marks each line that belongs to a fenced code block, fences included. */
+function markCode(text) {
+  let open = null;
+  return text.split("\n").map(line => {
+    if (open) {
+      const mark = /^[\s>]*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+      if (mark?.startsWith(open)) open = null;
+      return { text: line, code: true };
+    }
+    const [, mark, info] = /^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (mark && !(mark[0] === "`" && info.includes("`"))) open = mark;
+    return { text: line, code: open !== null };
+  });
+}
+
+/** Empties the code spans of a line. A pattern would rescan the line for every unmatched backtick. */
+function withoutCodeSpans(text) {
+  const runs = [...text.matchAll(/`+/g)];
+  const last = new Map(runs.map((run, i) => [run[0].length, i]));
+  let result = "";
+  let from = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const { 0: mark, index } = runs[i];
+    if (last.get(mark.length) === i) continue;
+    do i += 1; while (runs[i][0].length !== mark.length);
+    result += text.slice(from, index) + "``";
+    from = runs[i].index + mark.length;
+  }
+  return result + text.slice(from);
+}
+
+function headingOf({ text, code }) {
+  const match = !code && /^(#{1,6})[ \t]+(\S.*)$/.exec(text);
+  return match ? { level: match[1].length, title: match[2].trimEnd().replace(/[ \t]#+$/, "").trimEnd() } : null;
+}
+
+function splitSections(lines) {
+  const intro = [];
+  const sections = [];
+  for (const line of lines) {
+    const heading = headingOf(line);
+    if (heading?.level === 2) sections.push({ title: heading.title, lines: [] });
+    else (sections.at(-1)?.lines ?? intro).push(line);
+  }
+  return { intro, sections };
+}
+
+const joinLines = lines => lines.map(({ text }) => text).join("\n").trim();
+const hasContent = lines => lines.some(line => line.text.trim() && !headingOf(line) && (line.code || !RULE.test(line.text)));
+
+function validDate(text) {
+  const date = new Date(text + "T00:00:00Z");
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text) ? text : null;
+}
+
+/** Splits the date off the start of a bullet. */
+function splitDate(text) {
+  const match = LEADING_DATE.exec(text);
+  const date = match && validDate(match[2]);
+  if (!date) return { date: null, text };
+  const rest = text.slice(match[0].length);
+  // A date typed into a card note comes after the one Audra adds.
+  const again = LEADING_DATE.exec(rest);
+  return { date, text: again?.[2] === date ? rest.slice(again[0].length) : rest };
+}
+
+const isDecisionHeading = title => /decision|karar/.test(fold(title));
+
+/**
+ * Takes the bullets under decision headings out of the lines, with everything that belongs to each bullet.
+ * `all` says that the lines already stand under such a heading, `undated` that a bullet needs no date.
+ */
+function takeDecisions(lines, { all, undated }) {
+  const decisions = [];
+  const rest = [];
+  let active = all;
+  let item = null;
+  let afterBlank = false;
+
+  const startItem = line => {
+    const match = active && !line.code && !RULE.test(line.text) && BULLET.exec(line.text);
+    if (!match || (item && match[1].length > item.indent + 1)) return null;
+    const { date, text } = splitDate(match[2]);
+    return text.trim() && (date || undated) ? { indent: match[1].length, date, lines: [text] } : null;
+  };
+  const continues = line => {
+    if (!item) return false;
+    if (!line.text.trim()) return true;
+    if (/^\s*/.exec(line.text)[0].length > item.indent) return true;
+    // Markdown also counts an unindented line right after the item's text.
+    return !afterBlank && !line.code && !headingOf(line) && !RULE.test(line.text) && !BULLET.test(line.text);
+  };
+
+  for (const line of lines) {
+    const heading = headingOf(line);
+    if (heading) active = all || isDecisionHeading(heading.title);
+    const next = startItem(line);
+    if (next) decisions.push(item = next);
+    else if (continues(line)) item.lines.push(line.text.replace(/^(?:\t| {1,2})/, ""));
+    else {
+      item = null;
+      rest.push(line);
+    }
+    afterBlank = !line.text.trim();
+  }
+  return { decisions: decisions.map(({ date, lines: own }) => ({ date, text: own.join("\n").trim() })), rest };
+}
+
+function shortTitle(text) {
+  const line = text.split("\n", 1)[0].replace(/\*\*|`/g, "").trim();
+  if (line.length <= MAX_TITLE) return line;
+  const space = line.lastIndexOf(" ", MAX_TITLE);
+  // Without a usable space, drop half a character that the cut may leave.
+  const cut = space > MAX_TITLE / 2 ? line.slice(0, space) : line.slice(0, MAX_TITLE).replace(/[\ud800-\udbff]$/, "");
+  return cut.trimEnd() + "…";
+}
+
+// Notes
+
+function ownDate(lines) {
+  for (const { text, code } of lines) {
+    const date = !code && validDate(LABELLED_DATE.exec(text.trimEnd())?.[1] ?? "");
+    if (date) return date;
+  }
+  return null;
+}
+
+function headDate(head) {
+  for (const value of [head.date, head.updated]) {
+    const date = validDate(/^(\d{4}-\d{2}-\d{2})(?:[T\s]|$)/.exec(value ?? "")?.[1] ?? "");
+    if (date) return date;
+  }
+  return null;
+}
+
+function findTags(lines) {
+  return lines.filter(({ code }) => !code).flatMap(({ text }) => {
+    const listed = TAGS_LINE.exec(text);
+    if (listed) return listedTags(listed[1]);
+    return [...withoutCodeSpans(text).matchAll(INLINE_TAG)].map(([, tag]) => tag)
+      .filter(tag => [...tag].length >= 3 && !HEX_COLOUR.test(tag));
+  });
+}
+
+function uniqueBy(values, keyOf) {
+  const found = new Map();
+  for (const value of values) if (!found.has(keyOf(value))) found.set(keyOf(value), value);
+  return [...found.values()];
+}
+
+function decode(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The key of a file that a source links to. */
+function linkedKey(source, file) {
+  const target = resolve(dirname(source.path), file);
+  if (source.kind !== "folder") {
+    // The key of these sources is the end of their path, so the rest is the data directory.
+    const key = slashes(relative(source.path.slice(0, -source.key.length), target));
+    if (/^(?:projects|lessons)\//.test(key)) return key;
+  }
+  return pathKey(target);
+}
+
+function linkRef(source, href) {
+  // A web address, a drive or an absolute path.
+  if (/^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(href)) return null;
+  const [, file, fragment] = /^([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/.exec(href) ?? [];
+  const anchor = fragment ? decode(fragment) : null;
+  if (!file) return anchor && { sourceKey: source.key, anchor };
+  const path = decode(file);
+  return MARKDOWN.test(path) ? { sourceKey: linkedKey(source, path), anchor } : null;
+}
+
+function findRefs(lines, source) {
+  const refs = [];
+  for (const { text, code } of lines) {
+    if (code) continue;
+    // IDs are often written as code, so only the links skip code spans.
+    for (const [id] of text.matchAll(NOTE_ID)) refs.push({ id });
+    const prose = withoutCodeSpans(text);
+    for (const [, target] of prose.matchAll(WIKI_LINK)) {
+      const title = fold(target.trim());
+      // An ID in brackets is already in the list.
+      if (title.replace(NOTE_ID, "")) refs.push({ title });
+    }
+    for (const [, quoted, plain] of prose.matchAll(LINK_TARGET)) refs.push(linkRef(source, quoted ?? plain));
+  }
+  return uniqueBy(refs.filter(Boolean), JSON.stringify);
+}
+
+/** Splits a file into { title, text, type, date }, where date is the one written on a decision. */
+function splitNotes(source, body) {
+  const lines = markCode(body);
+  const { intro, sections } = splitSections(lines);
+  const top = intro.findIndex(line => headingOf(line)?.level === 1);
+  const heading = top < 0 ? null : headingOf(intro[top]).title;
+  const isFolder = source.kind === "folder";
+
+  const parts = [];
+  const add = ({ title, lines: own, keep = true }) => {
+    const isNotes = source.kind === "card" && fold(title) === DECISIONS;
+    const all = isNotes || (isFolder && [title, heading ?? ""].some(isDecisionHeading));
+    const { decisions, rest } = isNotes || isFolder
+      ? takeDecisions(own, { all, undated: isNotes })
+      : { decisions: [], rest: own };
+    const text = joinLines(rest);
+    // A section that only held decisions isn't a note of its own, and neither is an unused card section.
+    const empty = decisions.length || source.type === "card" ? !hasContent(rest) : false;
+    const unused = source.type === "card" && /^not stated\.?$/i.test(text);
+    if (keep && !empty && !unused) parts.push({ type: source.type, title, text });
+    parts.push(...decisions.map(({ date, text: decision }) =>
+      ({ type: "decision", title: shortTitle(decision), text: decision, date })));
+  };
+
+  if (isFolder && !sections.length) {
+    if (!joinLines(intro)) return [];
+    const title = heading ?? basename(source.path).replace(MARKDOWN, "");
+    add({ title, lines: intro.filter((_, i) => i !== top) });
+  } else {
+    // The text above the first section isn't a note, but it can hold decisions.
+    if (isFolder) add({ title: heading ?? "", lines: intro, keep: false });
+    sections.forEach(add);
+  }
+  return parts;
+}
+
+/** Reads one source from listSources. Rejects if the file can't be read, so the caller can keep its old notes. */
+export async function parseSource(source, { projects = [] } = {}) {
+  const content = await readText(source);
+  if (content.includes("\0")) {
+    return { notes: [], cursor: null, warnings: [`${source.label}: skipped, because it isn't a text file`] };
+  }
+  const { head, tags, body } = splitFrontMatter(content);
+  const named = source.kind === "card" ? null : namedProject(head);
+  const project = source.project ?? (named ? projectId(named, projects) : source.fallback);
+
+  const notes = splitNotes(source, body).map(part => {
+    // Taking Markdown marks out of a title can complete a pattern.
+    const title = redact(part.title);
+    const lines = [{ text: title, code: false }, ...markCode(part.text)];
+    return {
+      type: part.type,
+      key: fold(part.type === "decision" ? part.text : title),
+      project,
+      title,
+      text: part.text,
+      source: source.label,
+      date: part.date ?? ownDate(lines) ?? headDate(head),
+      tags: uniqueBy([...tags, ...findTags(lines)], fold),
+      refs: findRefs(lines, source),
+    };
+  });
+  return { notes, cursor: null, warnings: [] };
+}
