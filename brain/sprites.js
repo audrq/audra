@@ -25,7 +25,7 @@
   }
 
   // Card: a star with diffraction spikes. Decision: a double star. Lesson: a ringed star. Session: a plain star.
-  // Memory: a crescent.
+  // Memory: a crescent. Document: a diamond.
   function paintShape(c, r, type, color) {
     c.fillStyle = c.strokeStyle = rgba(mix(color, WHITE, 0.66), 1);
     const dot = (x, y, size) => {
@@ -54,6 +54,10 @@
       c.beginPath();
       c.arc(0, 0, r * 1.12, 0.7, TAU - 0.7);
       c.arc(r * 0.69, 0, r * 0.74, -1.35, 1.35, true);
+      c.fill();
+    } else if (type === "document") {
+      c.beginPath();
+      for (const [x, y] of [[0, -1.3], [0.92, 0], [0, 1.3], [-0.92, 0]]) c.lineTo(x * r, y * r);
       c.fill();
     } else dot(0, 0, r * 0.74);
   }

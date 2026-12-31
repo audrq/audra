@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { HEADINGS, NOTES_HEADING, WORKING_RULES, parseCard, writeAtomic } from "../scripts/project-card.mjs";
+import { HEADINGS, HOW_HEADINGS, NOTES_HEADING, WORKING_RULES, parseCard, writeAtomic } from "../scripts/project-card.mjs";
 import { fixture, root } from "./helpers.mjs";
 import { draft, projects } from "./project-helpers.mjs";
 
@@ -121,6 +121,25 @@ test("replacing a card needs --refresh and keeps the notes exactly", t => {
   assert.match(card, /Second purpose/);
   assert.doesNotMatch(card, /invented/);
   assert.equal(notes(card), before);
+});
+
+test("the section on how it works is recommended but not required", t => {
+  const { repo, run, begin } = projects(t);
+  const save = (name, text) => {
+    const dir = repo(name);
+    const { snapshot, file } = begin(dir, text);
+    const result = run("save", "--cwd", dir, "--draft", file, "--snapshot", snapshot);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(run("status", "--cwd", dir).status, 0);
+    return result;
+  };
+  assert.match(save("without", draft()).stderr, /without the recommended "How it works" section/);
+  for (const [name, heading] of [["english", "How it works"], ["turkish", "Nasıl çalışır"]]) {
+    const part = `## ${heading}\n\n- A part: does it → \x60docs/part.md\x60\n\n`;
+    const { stdout, stderr } = save(name, draft().replace("## Technology", part + "## Technology"));
+    assert.equal(stderr, "");
+    assert.ok(fs.readFileSync(stdout.trim(), "utf8").includes(part));
+  }
 });
 
 test("missing headings and secrets are rejected", t => {
@@ -329,8 +348,9 @@ test("an atomic write retries while the file is in use and then gives up cleanly
 
 test("the skills match the script's headings and worker rules", () => {
   const read = name => fs.readFileSync(path.join(root, "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
-  const brief = read("introduce").match(/`{3}text\n([^\x60]+)`{3}/)[1];
-  assert.deepEqual(brief.match(/^## .+$/gm), HEADINGS.map(heading => "## " + heading));
+  const brief = read("introduce").match(/`{3}text\n([\s\S]+?)`{3}/)[1];
+  const [first, ...others] = HEADINGS;
+  assert.deepEqual(brief.match(/^## .+$/gm), [first, HOW_HEADINGS[0], ...others].map(heading => "## " + heading));
   const plan = read("plan");
   for (const rule of WORKING_RULES.slice(-4)) assert.ok(plan.includes("- " + rule), rule);
   // The card gate only lets read-only agents and some Codex runs through.

@@ -253,7 +253,7 @@ test("the brain is only turned on by its own answer and keeps its settings", t =
   assert.deepEqual(saveAs("claude", { brain: { enabled: false } }), { ...grown, enabled: false });
 
   const before = read(file);
-  for (const brain of [true, null, [], { enabled: "yes" }, { grow: "yes" }, { memories: null },
+  for (const brain of [true, null, [], { enabled: "yes" }, { grow: "yes" }, { memories: null }, { documents: "yes" },
     { sessions: {} }, { folders: [{ path: "notes" }] }]) {
     assert.throws(() => saveAs("claude", { brain }), { code: 2 }, JSON.stringify(brain));
   }
@@ -310,7 +310,8 @@ test("saving says what a brain that is on reads and how it grows", t => {
   };
   assert.doesNotMatch(run({ mode: "single" }), /Memory notes|Grows with/);
   assert.match(run({ brain: { enabled: true, grow: true } }), /^Memory notes: off\nGrows with each project: on$/m);
-  assert.match(run({ brain: { memories: true, grow: false } }), /^Memory notes: on\nGrows with each project: off$/m);
+  assert.match(run({ brain: { memories: true, grow: false } }), /^Memory notes: on\nGrows with each project: off\nProject documents: off$/m);
+  assert.match(run({ brain: { documents: true } }), /^Project documents: on$/m);
 });
 
 test("worker tables name only enabled tools and respect the effort cap", () => {

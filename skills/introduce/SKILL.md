@@ -17,7 +17,7 @@ The script is `${CLAUDE_PLUGIN_ROOT}/scripts/project-card.mjs`. If that path doe
 6. Run `node "<script>" save --cwd "<project>" --draft "<draft.md>" --snapshot "<snapshot>" --model <model used>`. Add `--refresh` when replacing a card. Your earlier notes are kept.
 7. Give the user the card's path.
 
-If `save` exits with 6, the project changed during the introduction. Stop. Don't revert, delete or stash anything. Tell the user which paths changed and let them decide. For a missing heading or a suspected secret, correct the draft and run `save` again.
+If `save` exits with 6, the project changed during the introduction. Stop. Don't revert, delete or stash anything. Tell the user which paths changed and let them decide. For a missing heading or a suspected secret, correct the draft and run `save` again. "How it works" is recommended, not required: `save` only mentions it if it's missing. If the user lets the [brain](../brain/SKILL.md) read documents, it reads the Markdown files named there.
 
 Record a lasting decision or lesson with `node "<script>" note --cwd "<project>" --text "<one line>"`. Keep secrets and personal details out.
 
@@ -34,6 +34,10 @@ Get to know the project in <project folder> and write its project card.
 Use exactly these headings in this order. Write "Not stated." under a heading with nothing to report.
 
 ## Purpose
+## How it works
+(at most 12 bullets, one per important part: one sentence on what it does, then → and the paths of its document and code
+in backticks, relative to the project folder, with forward slashes, such as
+- Sync engine: merges offline edits when the connection returns → `docs/sync.md`, `src/sync/`)
 ## Technology
 ## Folders
 ## Code style and example files

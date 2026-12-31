@@ -72,13 +72,13 @@ test("new apps need no membership and only allow a tool or themselves as advisor
 });
 
 test("the brain is off unless its settings are complete and correct", () => {
-  const off = { enabled: false, folders: [], grow: false, memories: false, error: null };
+  const off = { enabled: false, folders: [], grow: false, memories: false, documents: false, error: null };
   assert.deepEqual(brainSettings(defaults), off);
   assert.deepEqual(brainSettings(null), off);
   assert.deepEqual(brainSettings({ brain: { enabled: false } }), off);
   assert.deepEqual(brainSettings({ brain: { enabled: true, sessions: { enabled: false } } }), { ...off, enabled: true });
-  assert.deepEqual(brainSettings({ brain: { enabled: true, grow: true, memories: true } }),
-    { ...off, enabled: true, grow: true, memories: true });
+  assert.deepEqual(brainSettings({ brain: { enabled: true, grow: true, memories: true, documents: true } }),
+    { ...off, enabled: true, grow: true, memories: true, documents: true });
   assert.deepEqual(brainSettings({ brain: { enabled: true, grow: false } }), { ...off, enabled: true });
 
   const path = resolve("notes");
@@ -90,13 +90,13 @@ test("the brain is off unless its settings are complete and correct", () => {
 
   const share = "server/share";
   for (const brain of [null, true, [], {}, { enabled: "yes" }, { enabled: true, folders: {} },
-    ...["grow", "memories"].flatMap(key => [null, "yes", 1].map(value => ({ enabled: true, grow: true, memories: true, [key]: value }))),
+    ...["grow", "memories", "documents"].flatMap(key => [null, "yes", 1].map(value => ({ enabled: true, grow: true, memories: true, [key]: value }))),
     ...[null, "notes", {}, { path: "" }, { path: 1 }, { path: "notes" }, { path: "//" + share }, { path: "\\\\server\\share" },
       { path, type: "session" }, { path, type: null }, { path, project: "" }, { path, project: 1 },
     ].map(folder => ({ enabled: true, folders: [folder] })),
     { enabled: true, folders: [{ path }, { path: join(path, ".") }] }]) {
     const { error, ...rest } = brainSettings({ brain });
-    assert.deepEqual(rest, { enabled: false, folders: [], grow: false, memories: false }, JSON.stringify(brain));
+    assert.deepEqual(rest, { enabled: false, folders: [], grow: false, memories: false, documents: false }, JSON.stringify(brain));
     assert.match(error, /^brain/, JSON.stringify(brain));
   }
 });

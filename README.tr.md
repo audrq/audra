@@ -86,7 +86,7 @@ Claude Code'da kurulum ilk mesajınızda kendiliğinden başlar. Diğer uygulama
 2. **Üyelikler.** Claude, Codex, Antigravity (Gemini) ve Command Code'dan hangilerine üyeliğiniz olduğu. Claude Code, Codex veya Antigravity'de kurulum yapıyorsanız o araç her zaman açıktır. Diğer uygulamalar üyelik sayılmaz.
 3. **Danışman.** Claude, Codex, Gemini veya uygulamanın kendi ana oturumu. Danışman planı inceler ve son kontrolü yapar. Tek başına çalışmayı seçerseniz bu ve önceki soru atlanır.
 4. **Kontroller.** Claude Code'da tek soruyla aşağıdaki altı kontrolün hepsi açılır veya tek tek seçersiniz. Diğer uygulamalarda yalnızca proje kartları sorulur.
-5. **Beyin.** [Beynin](#beyin) açılıp açılmayacağı. Yeni beyin boş başlar ve bir projede ilk mesajınızdan sonra o projenin notlarını ekler. Claude Code ayrıca kendi hafıza notlarını okuyup okuyamayacağını sorar. Ek Markdown klasörleri isteğe bağlıdır.
+5. **Beyin.** [Beynin](#beyin) açılıp açılmayacağı. Yeni beyin boş başlar ve bir projede ilk mesajınızdan sonra o projenin notlarını ekler. Claude Code ayrıca kendi hafıza notlarını okuyup okuyamayacağını sorar. Her uygulamada, beynin proje kartlarınızda adı geçen belgeleri okuyup okuyamayacağı da sorulur. Ek Markdown klasörleri isteğe bağlıdır.
 
 `subagents` seçeneğinde, hangi işe hangi aracınızın uygun olduğunu gösteren bir çalışan tablosu da oluşturulur. Yeni eklenen uygulamalarda tabloda uygulamanın kendi alt ajanları da yer alır; modelleri uygulamadan okunur. Çalışma biçimi ve danışman her uygulama için ayrı tutulur. Araç listesi, proje kartları ve dersler ortaktır. Audra `CLAUDE.md` ve `settings.json` dosyalarınıza dokunmaz. Seçimlerinizi değiştirmek için kurulumu yeniden çalıştırmanız yeterli.
 
@@ -123,7 +123,7 @@ Tek bir araçla çalışabilir veya [Claude](skills/plan/references/claude-cli.m
 
 ## Proje kartları
 
-Kartta projenin amacı, klasör yapısı, kod biçimi, kuralları, test komutları ve dokunulmaması gerekenler yer alır. Sonunda da sizin kararlarınız ve öğrendikleriniz bulunur. Kart yenilenince bu son bölüm korunur. 100'den fazla commit biriktiğinde veya `CLAUDE.md`, `AGENTS.md` ya da `GEMINI.md` değiştiğinde kart eskimiş sayılır.
+Kartta projenin amacı, nasıl çalıştığı, klasör yapısı, kod biçimi, kuralları, test komutları ve dokunulmaması gerekenler yer alır. Sonunda da sizin kararlarınız ve öğrendikleriniz bulunur. Kart yenilenince bu son bölüm korunur. 100'den fazla commit biriktiğinde veya `CLAUDE.md`, `AGENTS.md` ya da `GEMINI.md` değiştiğinde kart eskimiş sayılır.
 
 Kartlar yalnızca sizin bilgisayarınızda durur. Audra onları projenize yazmaz. Göreve eklenen kart, görevi hangi model yürütüyorsa ona gider. Harici sağlayıcılar da buna dahildir.
 
@@ -137,12 +137,20 @@ Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır
 
 **Görmek için.** Claude Code'da `/audra:brain` yazın; diğer uygulamalarda Audra beyin becerisini adıyla isteyin. Dizin hazırlanır, küçük bir yerel sunucu başlar ve sayfa tarayıcınızda açılır. Terminalden eklenti klasöründe `node scripts/brain.mjs serve` çalıştırabilirsiniz. Sayfa açılmazsa komutu `--no-open` ile çalıştırın ve yazdırdığı adresi kendiniz açın. Bu adres yalnızca bir kez ve kısa bir süre geçerlidir. Komutlar `serve`, `live`, `search`, `show`, `join`, `build`, `status`, `stop` ve `delete`. Hepsini görmek için `node scripts/brain.mjs --help` çalıştırın.
 
-**Neleri okur?** Audra veri klasöründeki `projects/` altındaki kartları ve `lessons/` altındaki dersleri, ayrıca sizin belirttiğiniz klasörleri. `memories` açıksa Claude Code'un katılmış her proje için hafıza klasöründe tuttuğu notları da okur; kapalıyken bu klasöre hiç bakmaz ve dizinde kalmış hafıza notlarını göstermez. Yalnızca Markdown dosyaları okunur. Her ders, karar veya kart bölümü ayrı bir nokta olur. Bağlantılar proje adlarından, açık göndermelerden ve ortak etiketlerden kurulur. Bir dersi diğerlerine bağlamak için derse `**Tags:**` satırı ekleyin. Her sonuçta kaynağı ve tarihi görünür; eşleşmeler eşitse yeni notlar öne çıkar.
+**Neleri okur?** Audra veri klasöründeki `projects/` altındaki kartları ve `lessons/` altındaki dersleri, ayrıca sizin belirttiğiniz klasörleri. `memories` açıksa Claude Code'un katılmış her proje için hafıza klasöründe tuttuğu notları da okur; kapalıyken bu klasöre hiç bakmaz ve dizinde kalmış hafıza notlarını göstermez. `documents` açıksa [kartlarınızda adı geçen belgeleri](#proje-belgeleri) de okur. Yalnızca Markdown dosyaları okunur. Her ders, karar, kart bölümü veya belge bölümü ayrı bir nokta olur. Bağlantılar proje adlarından, açık göndermelerden ve ortak etiketlerden kurulur. Bir dersi diğerlerine bağlamak için derse `**Tags:**` satırı ekleyin. Her sonuçta kaynağı ve tarihi görünür; eşleşmeler eşitse yeni notlar öne çıkar.
+
+<a id="proje-belgeleri"></a>**Proje belgeleri.** Kartta "How it works" ya da "Nasıl çalışır" bölümü bulunabilir. Buradaki her madde bir okla ve o parçayı anlatan dosyalarla biter: ``- Eşitleme: çevrimdışı değişiklikleri birleştirir → `docs/esitleme.md`, `src/sync/` ``. `documents` açıksa beyin burada adı geçen Markdown dosyalarını okur; böylece arama yalnızca özeti değil, belgede yazanı da bulur. Klasörlere ve koda bakmaz. Kurulumda evet diyene kadar kapalıdır. Kapatmak için kurulumu yeniden çalıştırın. Notlar hemen gizlenir, bir sonraki dizin oluşturmada silinir.
+
+- Yalnızca o projenin kendi deposundaki dosyalar okunur. Mutlak yollar, `..`, bağlantılar, gizli dosya ve klasörler, `node_modules` ve depo içindeki başka depolar atlanır.
+- Git'in yok saydığı dosyalar atlanır, böylece özel notlarınız dışarıda kalır. Git yanıt veremezse hiçbir şey okunmaz.
+- Bir projeden en çok 30 belge, her biri en fazla 1 MB olmak üzere okunur. Bir belgeden en çok 100 not alınır.
+- Projenin beyne katılmış olması gerekir. Bağlı çalışma ağacı değil, projenin ana klasörü kullanılır. Projeyi taşırsanız oradaki ilk mesajınız (veya `join`) yeni yerini bulur; notlar o zamana kadar durur.
+- 0.12.0 öncesinde yazılan kartlarda bu bölüm yoktur. Kartı `/audra:introduce` ile yenileyin.
 
 **Gizlilik.**
 
 - Her şey bu bilgisayarda kalır. Dizin oluşturma ve arama ağa hiçbir şey göndermez, model kotası harcamaz. Bir model arama sonucu olarak bir notu okursa o not modelin sağlayıcısına gider.
-- Dizin, Audra veri klasöründeki `brain/` altında durur; projelerinize asla yazılmaz. Bu klasör eşitleniyor veya yedekleniyorsa dizin de onunla gider. Dizini paylaşmayın. `delete` komutu dizini ve katılmış projelerin listesini siler; kartlarınıza, derslerinize ve ayarlarınıza dokunmaz.
+- Dizin, Audra veri klasöründeki `brain/` altında durur; projelerinize asla yazılmaz. Bu klasör eşitleniyor veya yedekleniyorsa dizin de onunla gider. Dizini paylaşmayın. `delete` komutu dizini ve katılmış projelerin listesini siler; kartlarınıza, derslerinize ve ayarlarınıza dokunmaz. Bu listede her projenin klasör yolu da durur.
 - Sizin kullanıcı hesabınızla çalışan programlar, notlarınızı okuyabildikleri gibi dizini de okuyabilir. Windows'ta `AUDRA_HOME` kullanıcı profilinizin içinde kalsın. Başka bir yerdeyse bilgisayardaki diğer hesaplar da okuyabilir.
 - Parola veya anahtar gibi görünen metinler saklanmadan önce silinir. Süzgeç bazılarını kaçırabilir, bu yüzden notlarınıza gizli bilgi yazmayın.
 - Sunucu yalnızca `127.0.0.1` adresini dinler, rastgele bir tek kullanımlık kod ister ve `Host` başlığını denetler. Kullanılmadığında kendiliğinden kapanır. Kod, tarayıcıya dizin klasöründeki size özel bir dosyayla iletilir; sayfa açılınca bu dosya silinir. Not metni kaçışlanır, hiçbir zaman HTML olarak gösterilmez.
@@ -155,7 +163,7 @@ Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır
 - Yalnızca harflerden oluşan veya dört karakterden kısa parolalar süzgeçte tanınmaz. Tabloda yalnızca adının hemen yanındaki hücrede duran değer tanınır.
 - Bir dosyadan en çok 5.000 not alınır. Daha fazlası varsa uyarı görürsünüz.
 - Ağ klasörleri desteklenmez. Bağlanmış ya da eşitlenen sürücüler güvenilir biçimde ayırt edilemez.
-- Geçmiş sohbetler henüz okunmaz. Dizinde kartlar, dersler, kararlar ve açarsanız hafıza notları bulunur.
+- Geçmiş sohbetler henüz okunmaz. Dizinde kartlar, dersler, kararlar ve açarsanız hafıza notları ile proje belgeleri bulunur.
 - Arama kelimelere ve kelime başlangıçlarına bakar, Türkçe harfleri doğru işler. Anlama göre arama yapmaz.
 
 ## Veriler ve gizlilik

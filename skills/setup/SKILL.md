@@ -103,13 +103,19 @@ If they say yes, in Claude Code ask separately about its memory notes:
 
 Save the answer as `memories`. Never set it to `true` without a clear yes. Don't ask in other apps.
 
+In every app, if they said yes to the brain, ask about project documents:
+
+> "Your project descriptions can point to documents in the project, such as design notes. May the memory read those too, so that a search finds what they say? I recommend it." Choices: yes / no
+
+Save the answer as `documents`. Never set it to `true` without a clear yes. If the saved brain has no `documents` yet, it's off, so ask. If they want to know more, say that it reads only Markdown files that a project description names, inside that project, and never files that Git ignores, hidden folders or links.
+
 Then ask about extra folders:
 
 > "Do you have other folders of text notes you want included? Most people don't." Choices: no / yes
 
 For each folder get a full local path, its type (`lesson` or `card`, `lesson` if unsure) and, if it belongs to one project, that project's name or ID. Say that everything inside is read, including subfolders, and that network folders don't work (mapped or synced drives can't be spotted reliably). Don't add a folder the user didn't name.
 
-Save it as `"brain": { "enabled": true, "grow": true, "memories": false, "folders": [{ "path": "<absolute path>", "type": "lesson", "project": "<project>" }] }`. `brain` accepts only `enabled`, `grow`, `memories` and `folders`. `type`, `project` and `folders` may be left out. A list in `folders` replaces the saved one, so send the saved folders too when adding one. To turn the brain off, save `"brain": { "enabled": false }`, which keeps the rest. If the user changes something else, leave `brain` out.
+Save it as `"brain": { "enabled": true, "grow": true, "memories": false, "documents": false, "folders": [{ "path": "<absolute path>", "type": "lesson", "project": "<project>" }] }`. `brain` accepts only `enabled`, `grow`, `memories`, `documents` and `folders`. `type`, `project` and `folders` may be left out. A list in `folders` replaces the saved one, so send the saved folders too when adding one. To turn the brain off, save `"brain": { "enabled": false }`, which keeps the rest. If the user changes something else, leave `brain` out.
 
 If they turn a brain off, say after saving that what it collected stays on the computer and that its page may keep running for a while. Offer to run `brain.mjs stop` and `brain.mjs delete`, with `node` from the same folder as the setup script. Both work while the brain is off. `delete` removes only the collected memory, and only run it after a yes.
 
@@ -119,7 +125,7 @@ Write the answers to a JSON file in a temporary folder, then run `node "<script>
 
 The answers may hold `mode`, `advisor`, `tools`, `codePreference`, `removeHosts`, `brain` and the six switches. Include only what the user answered or what these steps say to send, since everything else keeps its saved value. `removeHosts` lists other apps, such as `["codex"]`, whose entry and worker table should go. Turn the tool itself off in `tools`. `codePreference` breaks ties between equally suitable tools. Leave it out unless the user states an order. Never store credentials.
 
-If the user turned `memories` off and the brain stays on, run `brain.mjs build` after saving, with `node` from the same folder as the setup script. It deletes the copies of the memory notes from the index.
+If the user turned `memories` or `documents` off and the brain stays on, run `brain.mjs build` after saving, with `node` from the same folder as the setup script. It deletes the copies of those notes from the index.
 
 The script validates the answers, keeps existing lessons and the other apps' entries unless you remove them, and writes `config.json`. In `subagents` mode it also writes the worker table, `workers-<host>.md`. Exit code 1 with an invalid existing config means nothing was overwritten. Explain the problem and let the user decide. Exit code 2 means the answers need correcting, for instance a relative or network folder path. A mistake in `brain.folders` isn't saved, so no folder is half added.
 

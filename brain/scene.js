@@ -8,7 +8,7 @@
   const { TILE } = Brain.disc;
   const { ROOM, SMALL } = Brain.sprites;
 
-  const SIZE = { card: 5, decision: 4.2, lesson: 4.2, session: 3.2, memory: 3.8 };
+  const SIZE = { card: 5, decision: 4.2, lesson: 4.2, session: 3.2, memory: 3.8, document: 3.8 };
   const ACCENT = "rgb(255,214,150)";
   // Best first. ratio and pixels cap the canvas; rough and sharp are the pixels of the disc while the camera moves and
   // while it rests; points is the share of single stars, and links the number of quiet lines, drawn while it moves.

@@ -22,7 +22,7 @@ const SWITCHES = [
   "planGate", "requireAgentModel", "lessonsReminder", "titleReminder", "projectCards", "quotaCheck",
 ];
 // Not a switch: a first Claude Code setup turns every switch on, and the brain starts off.
-const BRAIN_KEYS = ["enabled", "folders", "grow", "memories"];
+const BRAIN_KEYS = ["enabled", "folders", "grow", "memories", "documents"];
 const HOST_NAMES = {
   claude: "Claude Code", codex: "Codex", agy: "Antigravity", cursor: "Cursor (Grok Build)",
   copilot: "GitHub Copilot CLI", opencode: "OpenCode", other: "Other app",
@@ -119,7 +119,7 @@ function checkAnswers(answers) {
         throw answerError(`brain must be an object with: ${BRAIN_KEYS.join(", ")}`);
       }
       // brainSettings checks the other keys of the merged value.
-      for (const name of ["grow", "memories"]) {
+      for (const name of ["grow", "memories", "documents"]) {
         if (name in value && typeof value[name] !== "boolean") {
           throw answerError(`brain.${name} must be true or false`);
         }
@@ -340,7 +340,8 @@ async function main() {
     const brain = brainSettings(config);
     const onOff = value => (value ? "on" : "off");
     const saved = `Config: ${file}` + (brain.enabled
-      ? `\nMemory notes: ${onOff(brain.memories)}\nGrows with each project: ${onOff(brain.grow)}` : "");
+      ? `\nMemory notes: ${onOff(brain.memories)}\nGrows with each project: ${onOff(brain.grow)}` +
+        `\nProject documents: ${onOff(brain.documents)}` : "");
     if (!workers) return saved;
     return `${saved}\nWorker table: ${workers}\n\n${workerTable(config, args.host).trimEnd()}`;
   }

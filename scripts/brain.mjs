@@ -15,10 +15,10 @@ import { listSources, parseSource } from "./brain/sources.mjs";
 import { deleteIndex, loadJoined, openStore, withLock, writeJoined } from "./brain/store.mjs";
 import { fold } from "./brain/text.mjs";
 import { SAFE_DIR, windowsProgram } from "./programs.mjs";
-import { findProject, writeAtomic } from "./project-card.mjs";
+import { findProject, repositoryRoot, writeAtomic } from "./project-card.mjs";
 import { redact } from "./secrets.mjs";
 
-const TYPES = ["card", "lesson", "decision", "session", "memory"];
+const TYPES = ["card", "lesson", "decision", "session", "memory", "document"];
 const MAX_LIMIT = 100;
 const USAGE = `Usage:
   node brain.mjs build [--full]
@@ -109,13 +109,14 @@ const details = ({ type, project, date, source, tags }) =>
 
 // Index
 
-/** Memory notes stay in the index until the next build, so reading leaves them out while memories are off. */
-function readable(store, memories) {
-  if (memories) return store;
-  const allowed = note => note?.type !== "memory";
+/** Notes of a source that was turned off stay in the index until the next build, so reading leaves them out. */
+function readable(store, { memories, documents }) {
+  const hidden = [...(memories ? [] : ["memory"]), ...(documents ? [] : ["document"])];
+  if (!hidden.length) return store;
+  const allowed = note => !hidden.includes(note?.type);
   return {
-    // Another revision, so that the server doesn't answer with a graph it built with the memories.
-    get revision() { return store.revision + "-without-memories"; },
+    // Another revision, so that the server doesn't answer with a graph it built with those notes.
+    get revision() { return [store.revision, "without", ...hidden].join("-"); },
     get warnings() { return store.warnings; },
     projects: () => store.projects(),
     async *notes() {
@@ -129,11 +130,15 @@ function readable(store, memories) {
 }
 
 /** Expects the caller to hold the lock. */
-async function updateIndex({ dir, folders, grow, memories, full = false }) {
-  const list = grow || memories ? await loadJoined(indexDir(dir)) : { projects: [], warnings: [] };
+async function updateIndex({ dir, folders, grow, memories, documents, full = false }) {
+  const list = grow || memories || documents ? await loadJoined(indexDir(dir)) : { projects: [], warnings: [] };
   // The IDs and names of the cards pass the same filter.
-  const joined = list.projects.map(({ id, name, memory }) => ({ id: redact(id), name: redact(name), memory }));
-  const listing = await listSources({ dir, folders, joined, grow, memories });
+  const joined = list.projects.map(({ id, name, memory, root = null }) => ({
+    id: redact(id), name: redact(name), memory,
+    // Such an ID can stand for several projects, so it can't tell whose documents a card may name.
+    root: redact(id) === id ? root : null,
+  }));
+  const listing = await listSources({ dir, folders, joined, grow, memories, documents });
   const store = await openStore(indexDir(dir));
   const members = grow ? new Set(joined.map(({ id }) => id)) : null;
   const parse = (source, cursor) => parseSource(source, { projects: listing.projects, joined: members, cursor });
@@ -142,9 +147,11 @@ async function updateIndex({ dir, folders, grow, memories, full = false }) {
 }
 
 /** Brings the index up to date. Returns the counts of source files, the warnings and the open store. */
-export function build({ dir = dataDir(), folders = [], grow = false, memories = false, full = false } = {}) {
+export function build({
+  dir = dataDir(), folders = [], grow = false, memories = false, documents = false, full = false,
+} = {}) {
   const root = resolve(dir);
-  return withLock(indexDir(root), () => updateIndex({ dir: root, folders, grow, memories, full }));
+  return withLock(indexDir(root), () => updateIndex({ dir: root, folders, grow, memories, documents, full }));
 }
 
 /** Like withLock, but gives another process time to finish. */
@@ -202,7 +209,7 @@ function projectId(store, wanted) {
 
 async function runSearch(context, { query, project, type, limit, json }) {
   const fresh = await freshStore(context);
-  const store = readable(fresh.store, context.memories);
+  const store = readable(fresh.store, context);
   const { warnings } = fresh;
   const found = await search(store, query, { project: projectId(store, project), type, limit });
   const results = found.results.slice(0, MAX_FOUND).map(({ id }) => id);
@@ -225,7 +232,7 @@ function printFound(context, { found, warnings, json }) {
 }
 
 async function runShow(context, { id }) {
-  const store = readable(await openStore(indexDir(context.dir)), context.memories);
+  const store = readable(await openStore(indexDir(context.dir)), context);
   const note = await store.note(id);
   printWarnings(context, store.warnings);
   if (!note) throw new BrainError("No note has that ID.", 5);
@@ -256,18 +263,22 @@ async function runJoin(context, { cwd, memory }) {
     const list = await loadJoined(root);
     printWarnings(context, list.warnings);
     const old = list.projects.find(entry => entry.id === id);
-    if (old && (!memoryDir || old.memory === memoryDir)) return null;
+    const folder = repositoryRoot(project, old?.root);
+    if (old && (!memoryDir || old.memory === memoryDir) && (old.root ?? null) === folder) return null;
     const before = new Set((await collectNotes(await openStore(root))).map(note => note.id));
-    writeJoined(root, [...list.projects.filter(entry => entry !== old), { id, name, memory: memoryDir }]);
+    writeJoined(root, [...list.projects.filter(entry => entry !== old), {
+      id, name, memory: memoryDir ?? old?.memory ?? null, root: folder,
+    }]);
     const { store, warnings } = await updateIndex(context);
     printWarnings(context, warnings);
     const now = (await collectNotes(store)).map(note => note.id);
-    return { added: now.filter(noteId => !before.has(noteId)), total: now.length };
+    return { isNew: !old, added: now.filter(noteId => !before.has(noteId)), total: now.length };
   });
   if (!joining) return context.out(`${name} is already part of the brain.`);
-  const { added, total } = joining;
+  const { isNew, added, total } = joining;
   context.out(`${name} is part of the brain. Notes: ${added.length} added, ${total} in total.`);
-  await tellServer(context, { kind: "grow", project: name, added: added.slice(0, MAX_ADDED), total });
+  // Only its folder may have been filled in.
+  if (isNew || added.length) await tellServer(context, { kind: "grow", project: name, added: added.slice(0, MAX_ADDED), total });
 }
 
 async function runStatus(context) {
@@ -394,12 +405,12 @@ function serverData({ dir }, whenOff) {
   let partial = false;
   let attempt = 0;
   const open = async () => {
-    const { enabled, memories } = readSettings(dir);
-    if (!enabled) {
+    const settings = readSettings(dir);
+    if (!settings.enabled) {
       whenOff();
       throw new BrainError("The brain was turned off.", 5);
     }
-    return readable(await openStore(indexDir(dir)), memories);
+    return readable(await openStore(indexDir(dir)), settings);
   };
   return {
     async revision() {
@@ -643,12 +654,12 @@ export async function main(argv = process.argv.slice(2), {
     }
     const { spec, args } = parseArgs(argv);
     const dir = resolve(dataDir(env));
-    const context = { dir, env, out, err, openBrowser, folders: [], grow: false, memories: false };
+    const context = { dir, env, out, err, openBrowser, folders: [], grow: false, memories: false, documents: false };
     if (!spec.worksOff) {
       const settings = readSettings(dir);
       requireOn(settings);
-      const { folders, grow, memories } = settings;
-      Object.assign(context, { folders, grow, memories });
+      const { folders, grow, memories, documents } = settings;
+      Object.assign(context, { folders, grow, memories, documents });
     }
     await spec.run(context, args);
     return 0;

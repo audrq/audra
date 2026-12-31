@@ -297,7 +297,7 @@ test("events come at once if there are newer ones and otherwise as soon as one i
   const page = await start(t);
   const { clock, get } = page;
   assert.deepEqual((await get("/api/events")).json, { last: 0, events: [] });
-  const search = { kind: "search", query: "şifre", results: [ID, "memory_0123456789ab-2"], total: 7 };
+  const search = { kind: "search", query: "şifre", results: [ID, "memory_0123456789ab-2", "document_0123456789ab"], total: 7 };
   const grow = { kind: "grow", project: null, added: [ID], total: 1 };
   assert.deepEqual((await sendEvent(page, search)).json, { added: true });
   assert.deepEqual((await get("/api/events")).json, { last: 1, events: [] });
