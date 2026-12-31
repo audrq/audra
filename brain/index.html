@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Audra</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="galaxy.css">
+</head>
+<body>
+  <!-- Visible text comes from the STRINGS object in galaxy.js. -->
+  <canvas id="sky" tabindex="0" role="application" data-label="skyLabel"></canvas>
+  <div id="tip" aria-hidden="true" hidden><span id="tip-title"></span><span id="tip-meta"></span></div>
+
+  <search id="finder">
+    <div id="field">
+      <button id="scope" type="button" hidden></button>
+      <input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results"
+        autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-label="search" data-placeholder="search">
+      <kbd id="slash" aria-hidden="true">/</kbd>
+      <button id="clear" type="button" data-text="clear" hidden></button>
+    </div>
+    <div id="drop" hidden>
+      <p id="status" role="status"></p>
+      <ul id="results" role="listbox" data-label="results"></ul>
+    </div>
+  </search>
+
+  <footer id="edge">
+    <ul id="legend" data-label="legend"></ul>
+    <div id="controls">
+      <button id="motion" type="button"></button>
+      <button id="reset" type="button" data-text="reset"></button>
+    </div>
+  </footer>
+
+  <aside id="panel" aria-labelledby="note-title" hidden>
+    <button id="close" type="button" data-text="close"></button>
+    <p id="note-kind"></p>
+    <h1 id="note-title" tabindex="-1"></h1>
+    <p id="note-text"></p>
+    <dl id="note-facts"></dl>
+    <h2 id="links-title"></h2>
+    <ul id="note-links"></ul>
+  </aside>
+
+  <script src="sample-data.js"></script>
+  <script src="galaxy.js"></script>
+</body>
+</html>
