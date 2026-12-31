@@ -265,7 +265,7 @@ function serverData({ dir }, whenOff) {
       const { id, type, project, title, text, source, date, tags } = note;
       return { id, type, project, title, text, source, date, tags };
     },
-    search: async (query, filter) => search(await open(), query, filter),
+    search: async (query, filter) => search(await open(), query, { ...filter, limit: MAX_LIMIT }),
   };
 }
 
