@@ -1,13 +1,13 @@
 :root {
   --space: #05080c;
-  --surface: #0a0f15;
-  --raised: #131b24;
-  --line: #222d38;
+  --surface: #0b1118;
+  --raised: #16202a;
+  --line: #243140;
   --ink: #e7eaec;
   --soft: #b3bdc6;
   --quiet: #8896a3;
   --star: #f3d9a4;
-  --small: 12px;
+  --small: 13px;
   --body: 14px;
   --title: 20px;
   --edge: 24px;
@@ -178,8 +178,15 @@ button {
   min-height: 0;
   margin: 8px -12px 0;
   padding: 8px 4px 4px;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+}
+
+mark {
+  background: none;
+  color: var(--star);
+  font-weight: 600;
 }
 
 #status {
@@ -211,10 +218,15 @@ button {
   background: var(--raised);
 }
 
+.option .why,
 .option .meta {
   grid-column: 2;
   color: var(--quiet);
   font-size: var(--small);
+}
+
+.option .why {
+  color: var(--soft);
 }
 
 .glyph {
@@ -227,7 +239,7 @@ button {
 #edge {
   position: fixed;
   right: var(--edge);
-  bottom: 16px;
+  bottom: var(--edge);
   left: var(--edge);
   display: flex;
   align-items: center;
@@ -401,7 +413,10 @@ button:hover,
 
   #controls button,
   #close,
-  #clear {
+  #clear,
+  #scope,
+  #note-links button {
+    min-width: 44px;
     min-height: 44px;
   }
 
