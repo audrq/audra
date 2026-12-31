@@ -11,6 +11,7 @@ const MINUTE = 60_000;
 const GRAPH = { projects: [], notes: [{ id: "card_000000000001", title: "Şifre", project: null, date: null }], links: [] };
 const API = [
   ["GET", "/api/graph"], ["GET", "/api/note?id=x"], ["GET", "/api/search?q=x"],
+  ["GET", "/api/events"], ["POST", "/api/event"], ["GET", "/api/watching"],
   ["GET", "/api/ping"], ["POST", "/api/code"], ["POST", "/api/stop"],
 ];
 
@@ -280,6 +281,111 @@ test("search passes on the query and filters", async t => {
     assert.equal((await get("/api/search" + query)).status, 400, query.slice(0, 20));
   }
   assert.equal(calls.length, 2);
+});
+
+const ID = "lesson_0123456789ab";
+const SHOW = { kind: "show", id: ID };
+const sendEvent = ({ server, call }, event) =>
+  call("POST", "/api/event", { headers: { Authorization: "Bearer " + server.token }, body: JSON.stringify(event) });
+
+/** Waits until this many requests are held back. Each has its own timer besides the one for idling. */
+async function untilWaiting(clock, count) {
+  while (clock.timers.size < count + 1) await new Promise(setImmediate);
+}
+
+test("events come at once if there are newer ones and otherwise as soon as one is added", async t => {
+  const page = await start(t);
+  const { clock, get } = page;
+  assert.deepEqual((await get("/api/events")).json, { last: 0, events: [] });
+  const search = { kind: "search", query: "şifre", results: [ID, "memory_0123456789ab-2"], total: 7 };
+  const grow = { kind: "grow", project: null, added: [ID], total: 1 };
+  assert.deepEqual((await sendEvent(page, search)).json, { added: true });
+  assert.deepEqual((await get("/api/events")).json, { last: 1, events: [] });
+  assert.deepEqual((await get("/api/events?after=0")).json, { last: 1, events: [{ seq: 1, ...search }] });
+
+  const waiting = [get("/api/events?after=1"), get("/api/events?after=1")];
+  await untilWaiting(clock, 2);
+  await sendEvent(page, grow);
+  for (const answer of await Promise.all(waiting)) assert.deepEqual(answer.json, { last: 2, events: [{ seq: 2, ...grow }] });
+
+  const quiet = get("/api/events?after=2");
+  await untilWaiting(clock, 1);
+  clock.advance(25_000);
+  assert.deepEqual((await quiet).json, { last: 2, events: [] });
+});
+
+test("a page that missed too much or knows another server is told to start over", async t => {
+  const page = await start(t);
+  const { get } = page;
+  assert.deepEqual((await get("/api/events?after=1")).json, { last: 0, events: [], reset: true });
+  for (let i = 0; i < 101; i++) await sendEvent(page, SHOW);
+  assert.deepEqual((await get("/api/events?after=0")).json, { last: 101, events: [], reset: true });
+  assert.equal((await get("/api/events?after=1")).json.events.length, 100);
+  for (const after of ["-1", "x", "1.5", "1e3", "9".repeat(16)]) {
+    assert.equal((await get("/api/events?after=" + after)).status, 400, after);
+  }
+});
+
+test("only complete events of a known kind are taken", async t => {
+  const page = await start(t);
+  const search = { kind: "search", query: "x", results: [], total: 0 };
+  const grow = { kind: "grow", project: "demo", added: [], total: 0 };
+  for (const event of [null, [], "show", {}, { kind: "toString" }, { kind: ["show"], id: ID }, { kind: "show" },
+    { ...SHOW, id: "lesson_x" }, { ...SHOW, id: ID + "\n" }, { ...SHOW, id: "note_0123456789ab" }, { ...SHOW, seq: 9 },
+    { ...search, query: " " }, { ...search, query: "x".repeat(501) }, { ...search, results: Array(21).fill(ID) },
+    { ...search, results: [1] }, { ...search, results: ID }, { ...search, total: -1 }, { ...search, total: "1" },
+    { ...grow, project: "" }, { ...grow, project: "x".repeat(201) }, { ...grow, project: undefined },
+    { ...grow, added: Array(501).fill(ID) }, { ...grow, total: 0.5 }]) {
+    assert.equal((await sendEvent(page, event)).status, 400, JSON.stringify(event)?.slice(0, 80));
+  }
+  assert.equal((await sendEvent(page, { ...search, query: "x".repeat(40_000) })).status, 413);
+  assert.equal((await page.get("/api/events")).json.last, 0);
+  assert.equal((await sendEvent(page, { ...grow, added: Array(500).fill(ID + "-12345") })).status, 200);
+});
+
+test("the query of an event loses its secrets and is cut", async t => {
+  const page = await start(t);
+  const secret = "ghp_" + "a1B2".repeat(9);
+  await sendEvent(page, { kind: "search", query: secret + " " + "x".repeat(300), results: [], total: 0 });
+  const [{ query }] = (await page.get("/api/events?after=0")).json.events;
+  assert.equal(query.length, 200);
+  assert.ok(!query.includes(secret.slice(0, 12)));
+});
+
+test("waiting requests are limited, leave with their page and don't hold up a stop", async t => {
+  const page = await start(t);
+  const { server, clock, get } = page;
+  const waiting = Array.from({ length: 20 }, () => get("/api/events?after=0"));
+  await untilWaiting(clock, 20);
+  assert.equal((await get("/api/events?after=0")).status, 503);
+  const stopped = server.stop();
+  for (const answer of await Promise.all(waiting)) assert.deepEqual(answer.json, { last: 0, events: [] });
+  await stopped;
+  assert.equal(clock.timers.size, 0);
+});
+
+test("a page counts as watching for 40 seconds after its last request", async t => {
+  const page = await start(t);
+  const { server, clock, get } = page;
+  const watching = async () => (await askServer(server, "watching")).watching;
+  assert.equal(await watching(), false);
+  await askServer(server, "event", { body: SHOW });
+  assert.equal(await watching(), false, "commands don't count");
+  await get("/api/events");
+  clock.advance(39_999);
+  assert.equal(await watching(), true);
+  clock.advance(1);
+  assert.equal(await watching(), false);
+
+  const req = http.get({ host: "127.0.0.1", port: server.port, path: "/api/events?after=1", agent: false,
+    headers: { Authorization: "Bearer " + server.token } });
+  req.on("error", () => {});
+  await untilWaiting(clock, 1);
+  assert.equal(await watching(), true);
+  req.destroy();
+  while (clock.timers.size > 1) await new Promise(setImmediate);
+  clock.advance(40_000);
+  assert.equal(await watching(), false);
 });
 
 test("the server stops after 15 minutes without an authorized request", async t => {

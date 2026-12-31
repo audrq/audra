@@ -7,7 +7,7 @@ import { REDACTED, redact } from "../secrets.mjs";
 import { fold } from "./text.mjs";
 
 // Raise a number when the notes made from that kind of file change.
-const PARSERS = { card: 2, lesson: 2, folder: 2 };
+const PARSERS = { card: 2, lesson: 2, folder: 2, memory: 1 };
 const MAX_BYTES = 1024 * 1024;
 const MAX_FILES = 20_000;
 const MAX_NOTES = 5_000;
@@ -15,6 +15,8 @@ const MAX_TITLE = 80;
 
 const NETWORK = /^[\\/]{2}/;
 const MARKDOWN = /\.md$/i;
+// Only a table of contents for the other memory files.
+const MEMORY_INDEX = /^memory\.md$/i;
 const DECISIONS = fold(NOTES_HEADING.slice(3));
 const DATE = String.raw`(\d{4}-\d{2}-\d{2})`;
 const LEADING_DATE = new RegExp(String.raw`^([*_]{0,2})${DATE}(?![\da-z]):?\1?[ \t]*[:–—-]?[ \t]*`, "i");
@@ -25,7 +27,7 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const TAGS_LINE = /^[\s>]*(?:[-*+][ \t]+)?[*_]{2}tags(?::[*_]{2}|[*_]{2}:)(.*)$/i;
 const INLINE_TAG = /(?<!\S)#(\p{L}[\p{L}\p{N}\p{M}]*(?:[_/-]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/gu;
 const HEX_COLOUR = /^(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
-const NOTE_ID = /\b(?:card|lesson|decision|session)_[\da-f]{12}(?:-\d+)?(?!\w)/g;
+const NOTE_ID = /\b(?:card|lesson|decision|session|memory)_[\da-f]{12}(?:-\d+)?(?!\w)/g;
 const WIKI_LINK = /\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g;
 const LINK_TARGET = /\]\([ \t]*(?:<([^<>]*)>|([^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*))/g;
 
@@ -89,11 +91,25 @@ function listedTags(value) {
   return text.split(/(?:^|\s)#/.test(text) ? /[,\s]/ : ",").map(tag => unquote(tag).replace(/^#/, "")).filter(Boolean);
 }
 
+/** The IDs of the projects a name or an ID can mean. */
+function matchingIds(name, projects) {
+  if (projects.some(({ id }) => id === name)) return [name];
+  return projects.filter(project => [project.id, project.name].some(value => fold(value) === fold(name))).map(({ id }) => id);
+}
+
 /** The project ID for a name or an ID: null if the name is ambiguous, the name itself if it's unknown. */
 function projectId(name, projects) {
-  if (projects.some(({ id }) => id === name)) return name;
-  const matches = projects.filter(project => [project.id, project.name].some(value => fold(value) === fold(name)));
-  return matches.length ? (matches.length === 1 ? matches[0].id : null) : name;
+  const ids = matchingIds(name, projects);
+  return ids.length ? (ids.length === 1 ? ids[0] : null) : name;
+}
+
+/**
+ * Whether a file belongs in a brain that holds only the joined projects, a set of IDs. Without a set everything does.
+ * An ambiguous name counts if one of its projects has joined, and a file without a project always counts.
+ */
+function hasJoined(joined, projects, named, fallback = null) {
+  if (!joined) return true;
+  return named ? matchingIds(named, projects).some(id => joined.has(id)) : fallback === null || joined.has(fallback);
 }
 
 const namedProject = head => /^(?:null|~)?$/i.test(head.project ?? "") ? null : head.project;
@@ -158,8 +174,9 @@ const dataRoot = (dir, name) =>
 /** The folder with its real path, or the reason it can't be used. */
 async function checkFolder(folder, dir) {
   const path = resolve(folder.path);
-  const label = basename(path) || "folder";
-  const root = { path, key: rel => `${pathKey(path)}/${pathCase(rel)}`, label };
+  const label = folder.label ?? (basename(path) || "folder");
+  const isMemory = folder.type === "memory";
+  const root = { path, key: rel => `${pathKey(path)}/${pathCase(rel)}`, label, optional: isMemory, flat: isMemory };
   if (NETWORK.test(folder.path)) return { problem: `${redact(label)}: network folders aren't supported` };
   if (inside(dir, path) || inside(path, dir)) {
     return { problem: `${redact(label)}: a folder can't contain the Audra data directory or lie inside it` };
@@ -177,12 +194,13 @@ async function checkFolder(folder, dir) {
 
 const contextOf = values => createHash("sha256").update(JSON.stringify(values)).digest("hex").slice(0, 16);
 
-function makeSource(kind, { rel, ...file }, { type = kind, project = null, fallback = null, defines = null }, projects) {
+function makeSource(kind, { rel, ...file }, { type = kind, project = null, fallback = null, defines = null }, projects, joined) {
   // A card in the data directory doesn't depend on the other projects.
   const known = kind === "card" ? [] : projects.map(({ id, name }) => [id, name]).sort();
   return {
     ...file, kind, parser: PARSERS[kind], type, project, fallback, defines,
-    context: contextOf([file.label, type, project, fallback, defines, known]),
+    context: contextOf([file.label, type, project, fallback, defines, known,
+      ...(joined && kind !== "card" ? [[...joined].sort()] : [])]),
   };
 }
 
@@ -202,23 +220,31 @@ function segmentProject(label, projects) {
   return matches.length === 1 ? matches[0].id : null;
 }
 
-/** Lists every Markdown source with the projects they define. The first sources are those of the data directory. */
-export async function listSources({ dir, folders = [], maxFiles = MAX_FILES }) {
+/**
+ * Lists every Markdown source with the projects they define. The first sources are those of the data directory.
+ * joined: [{ id, name, memory }]. With grow, sources of other projects are left out without a warning. If only the file
+ * itself names its project, parseSource decides. With memories, the memory folders of joined projects are listed too.
+ */
+export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joined = [], grow = false, memories = false }) {
+  if (grow && !joined.length) return { sources: [], projects: [], unreachable: [], warnings: [] };
+  const members = grow ? new Set(joined.map(({ id }) => id)) : null;
   const data = resolve(dir);
   const projects = [];
   const unreachable = [];
   const warnings = [];
-  const collect = async root => {
+  const collect = async (root, quiet = false) => {
     const found = await walk(root, maxFiles);
+    if (quiet) return found.files;
     unreachable.push(...found.unreachable);
     warnings.push(...found.warnings);
     return found.files;
   };
   // Null for a file that can't be read now. Its notes stay until it can.
-  const readHead = async file => {
+  const readHead = async (file, quiet = false) => {
     try {
       return splitFrontMatter(await readText(file)).head;
     } catch (error) {
+      if (quiet) return null;
       unreachable.push(file.key);
       warnings.push(error.message);
       return null;
@@ -227,38 +253,52 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES }) {
 
   const cards = [];
   for (const file of await collect(dataRoot(data, "projects"))) {
-    const head = await readHead(file);
     const id = redact(file.rel.replace(MARKDOWN, ""));
+    const left = members !== null && !members.has(id);
+    const head = await readHead(file, left);
     const defines = { id, name: (head && namedProject(head)) || id };
+    // The names of the other projects still tell which project a lesson means.
     projects.push(defines);
-    if (head) cards.push([file, { project: id, defines }]);
+    if (head && !left) cards.push([file, { project: id, defines }]);
   }
+  // A project can join before it has a card.
+  for (const { id, name } of joined) if (!projects.some(project => project.id === id)) projects.push({ id, name });
   const lessons = await collect(dataRoot(data, "lessons"));
+  const memoryFolders = joined.filter(({ memory }) => memories && memory)
+    .map(({ id, name, memory }) => ({ path: memory, type: "memory", project: id, label: "memory/" + name, defines: { id, name } }));
 
   const roots = [];
-  for (const folder of folders) {
+  for (const folder of [...folders, ...memoryFolders]) {
+    const left = Boolean(folder.project) && !hasJoined(members, projects, folder.project);
     const checked = await checkFolder(folder, data);
-    if (checked.problem) warnings.push(checked.problem);
-    else roots.push(checked);
+    if (!checked.problem) roots.push({ ...checked, left });
+    else if (!left) warnings.push(checked.problem);
   }
   // With nested folders, a file belongs to the innermost one.
   roots.sort((a, b) => b.real.length - a.real.length);
   const seen = new Set();
   const extra = [];
-  for (const { folder, root, real } of roots) {
-    const files = (await collect(root)).filter(({ rel }) => {
+  for (const { folder, root, real, left } of roots) {
+    const files = (await collect(root, left)).filter(({ rel }) => {
       const key = pathKey(join(real, rel));
       return !seen.has(key) && seen.add(key);
     });
+    // Only now, so that a folder around it doesn't list the same files.
+    if (left) continue;
     const { type, project } = folder;
+    if (type === "memory") {
+      const facts = files.filter(({ rel }) => !MEMORY_INDEX.test(rel));
+      extra.push(...facts.map(file => [file, { type, project, defines: folder.defines }]));
+      continue;
+    }
     if (type !== "card" || project) {
       extra.push(...files.map(file => [file, { type, project }, root.path]));
       continue;
     }
     for (const file of files) {
-      const head = await readHead(file);
-      if (!head) continue;
       const stem = redact(basename(file.rel).replace(MARKDOWN, ""));
+      const head = await readHead(file, !hasJoined(members, projects, stem));
+      if (!head || !hasJoined(members, projects, namedProject(head) || stem)) continue;
       const fallback = projectId(stem, projects);
       // A new project is needed only if the notes will use it.
       const isNew = !namedProject(head) && fallback !== null && !projects.some(({ id }) => id === fallback);
@@ -275,11 +315,11 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES }) {
     return git.get(path) ?? segmentProject(label, projects);
   };
   const sources = [
-    ...cards.map(([file, values]) => makeSource("card", file, values, projects)),
-    ...lessons.map(file => makeSource("lesson", file, {}, projects)),
+    ...cards.map(([file, values]) => makeSource("card", file, values, projects, members)),
+    ...lessons.map(file => makeSource("lesson", file, {}, projects, members)),
     ...extra.map(([file, values, path]) => {
       const fallback = path && !values.project ? guess(file.label, path) : values.fallback;
-      return makeSource("folder", file, { ...values, fallback }, projects);
+      return makeSource(values.type === "memory" ? "memory" : "folder", file, { ...values, fallback }, projects, members);
     }),
   ];
   return { sources, projects, unreachable, warnings };
@@ -448,7 +488,7 @@ function decode(text) {
 /** The key of a file that a source links to. */
 function linkedKey(source, file) {
   const target = resolve(dirname(source.path), file);
-  if (source.kind !== "folder") {
+  if (["card", "lesson"].includes(source.kind)) {
     // The key of these sources is the end of their path, so the rest is the data directory.
     const key = slashes(relative(source.path.slice(0, -source.key.length), target));
     if (/^(?:projects|lessons)\//.test(key)) return key;
@@ -521,17 +561,29 @@ function splitNotes(source, body) {
   return parts;
 }
 
-/** Reads one source from listSources. Rejects if the file can't be read, so the caller can keep its old notes. */
-export async function parseSource(source, { projects = [] } = {}) {
+/** A memory file holds one fact. Its name stays the title, because other memories link to it as [[name]]. */
+function memoryNote(source, head, body) {
+  // A value on the lines below its name isn't read.
+  const field = name => (/^[>|][-+]?$/.test(head[name] ?? "") ? "" : head[name] ?? "");
+  const text = [field("description"), body.trim(), field("type") && "Memory type: " + field("type")].filter(Boolean).join("\n\n");
+  return text ? [{ type: "memory", title: field("name") || basename(source.path).replace(MARKDOWN, ""), text }] : [];
+}
+
+/**
+ * Reads one source from listSources. Rejects if the file can't be read, so the caller can keep its old notes.
+ * joined: the IDs of the joined projects if only their notes are wanted.
+ */
+export async function parseSource(source, { projects = [], joined = null } = {}) {
   const content = await readText(source);
   if (content.includes("\0")) {
     return { notes: [], cursor: null, warnings: [`${source.label}: skipped, because it isn't a text file`] };
   }
   const { head, tags, body } = splitFrontMatter(content);
   const named = source.kind === "card" ? null : namedProject(head);
+  if (!hasJoined(joined, projects, source.project ?? named, source.fallback)) return { notes: [], cursor: null, warnings: [] };
   const project = source.project ?? (named ? projectId(named, projects) : source.fallback);
 
-  const parts = splitNotes(source, body);
+  const parts = source.kind === "memory" ? memoryNote(source, head, body) : splitNotes(source, body);
   const warnings = parts.length > MAX_NOTES
     ? [`${source.label}: only the first ${MAX_NOTES} of ${parts.length} notes were read`] : [];
   const notes = parts.slice(0, MAX_NOTES).map(part => {
