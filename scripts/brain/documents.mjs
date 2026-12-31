@@ -8,6 +8,9 @@ import { runGit } from "../programs.mjs";
 export const MAX_DOCUMENTS = 30;
 export const NETWORK = /^[\\/]{2}/;
 
+// Windows ignores case in paths.
+export const pathCase = path => (process.platform === "win32" ? path.toLowerCase() : path);
+
 const BULLET_START = /^ {0,3}[-*+][ \t]+/m;
 const CODE_SPAN = /`([^`\n]+)`/g;
 const DOCUMENT = /\.md$/i;
@@ -63,8 +66,9 @@ function visibleToGit(root, paths) {
  */
 export async function findDocuments({ id, root, dir, paths, maxBytes }) {
   const plain = paths.filter(isPlainPath);
-  const wanted = plain.slice(0, MAX_DOCUMENTS);
-  const found = { root: null, files: [], waiting: [], skipped: paths.length - plain.length, over: plain.length - wanted.length };
+  const distinct = [...new Map(plain.map(path => [pathCase(path), path])).values()];
+  const wanted = distinct.slice(0, MAX_DOCUMENTS);
+  const found = { root: null, files: [], waiting: [], skipped: paths.length - plain.length, over: distinct.length - wanted.length };
   if (!wanted.length) return found;
   // Checked before anything touches the path, because even a look would contact the server.
   const real = root && !NETWORK.test(root) ? await openRepository(root, id) : null;
@@ -78,7 +82,8 @@ export async function findDocuments({ id, root, dir, paths, maxBytes }) {
       const { size, mtimeMs, ctimeMs } = info;
       const target = await realpath(path);
       // Any link on the way, a short Windows name or another spelling gives a different real path.
-      if (info.isFile() && size <= maxBytes && samePath(target, path) && !inside(dir, target)) {
+      // Another hard link can lie outside the repository, and no path shows that.
+      if (info.isFile() && info.nlink <= 1 && size <= maxBytes && samePath(target, path) && !inside(dir, target)) {
         files.push({ rel: relative(real, target).split(sep).join("/"), path: target, size, mtimeMs, ctimeMs });
       } else found.skipped += 1;
     } catch (error) {

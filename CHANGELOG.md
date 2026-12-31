@@ -3,7 +3,7 @@
 ## 0.12.0
 
 - The brain can now read the documents your project cards point to, so a search finds what they say and not just a one-line summary. This is off until you say yes in setup.
-- Only Markdown files inside the project's own repository are read, at most 30 per project. Files that Git ignores, hidden folders, links and nested repositories are skipped. Passwords and keys are removed as in all other notes.
+- Only Markdown files inside the project's own repository are read, at most 30 per project. Untracked files that Git ignores, hidden folders, links and nested repositories are skipped. Passwords and keys are removed as in all other notes.
 - Document notes have their own type, `document`, in the search and in the galaxy. They link to the card.
 - Project cards have a new recommended section, "How it works": what each important part does and where it is explained. Older cards keep working without it. Refresh a card with `/audra:introduce` to add it.
 - The brain now remembers where each project lies and finds it again after a move. Projects already in the brain get this at your next message there, or with `join`.

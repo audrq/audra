@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { MAX_DOCUMENTS, findDocuments, isPlainPath, namedDocuments } from "../scripts/brain/documents.mjs";
 import { buildGraph } from "../scripts/brain/graph.mjs";
+import { listSources, parseSource } from "../scripts/brain/sources.mjs";
 import { openStore } from "../scripts/brain/store.mjs";
 import { findProject, repositoryRoot } from "../scripts/project-card.mjs";
 import { brain, until } from "./brain-helpers.mjs";
@@ -168,6 +169,51 @@ test("nothing outside the visible files of the repository is read", async t => {
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], new RegExp(`^documents of alpha: skipped ${refused.length} `));
   assert.ok(!warnings[0].includes(b.dir));
+});
+
+test("a file with a second hard link isn't read, not even if the link comes after the check", async t => {
+  const b = documents(t);
+  const outside = path.join(b.plain("outside"), "a.md");
+  b.write(outside, "A rule outside.");
+  fs.linkSync(outside, path.join(b.alpha, "hard.md"));
+  b.put("ok.md");
+  const id = b.name("hard.md", "ok.md");
+  await b.join();
+  assert.deepEqual(await b.sources(), ["alpha/ok.md"]);
+  assert.match((await b.search("rule")).warnings.join(), /skipped 1 /);
+
+  const joined = [{ id, name: "alpha", memory: null, root: b.alpha }];
+  const { sources } = await listSources({ dir: b.home, joined, documents: true });
+  const source = sources.find(({ type }) => type === "document");
+  fs.linkSync(path.join(b.alpha, "ok.md"), path.join(b.dir, "second.md"));
+  await assert.rejects(parseSource(source), { code: "NOT_A_FILE" });
+});
+
+test("paths that differ only in case name one document on Windows", { skip: !onWindows && "only Windows ignores case" }, async t => {
+  const b = documents(t);
+  b.put("docs/a.md");
+  const { id } = findProject(b.alpha);
+  const paths = ["docs/a.md", "DOCS/A.md", ...Array.from({ length: MAX_DOCUMENTS - 1 }, (_, i) => `docs/${i}.md`)];
+  const found = await findDocuments({ id, root: b.alpha, dir: b.home, paths, maxBytes: 100 });
+  assert.deepEqual([found.files.map(({ rel }) => rel), found.over], [["docs/a.md"], 0]);
+});
+
+test("an older Audra can clear the documents, and a project that is gone can lose them", async t => {
+  const b = documents(t);
+  b.put("a.md");
+  b.name("a.md");
+  await b.join();
+  // Version 0.11 removes sources that aren't listed only if they are of these kinds.
+  const { sources } = JSON.parse(fs.readFileSync(b.file("brain", "catalog.json"), "utf8"));
+  assert.ok(Object.values(sources).every(({ kind }) => ["card", "lesson", "folder", "memory"].includes(kind)));
+  fs.renameSync(b.alpha, path.join(b.dir, "elsewhere"));
+  assert.deepEqual(await b.sources(), ["alpha/a.md"]);
+  // The way the README describes.
+  const [card] = fs.readdirSync(b.file("projects"));
+  const text = fs.readFileSync(b.file("projects", card), "utf8");
+  b.write(b.file("projects", card), text.replace(how("a.md"), ""));
+  assert.deepEqual((await b.search("rule")).warnings, []);
+  assert.deepEqual(await b.sources(), []);
 });
 
 test("the data directory inside a repository isn't read as documents", async t => {

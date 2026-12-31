@@ -4,7 +4,7 @@ import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { HOW_HEADINGS, NOTES_HEADING, findProject, inside, parseCard } from "../project-card.mjs";
 import { REDACTED, redact } from "../secrets.mjs";
-import { MAX_DOCUMENTS, NETWORK, findDocuments, namedDocuments } from "./documents.mjs";
+import { MAX_DOCUMENTS, NETWORK, findDocuments, namedDocuments, pathCase } from "./documents.mjs";
 import { fold } from "./text.mjs";
 
 // Raise a number when the notes made from that kind of file change.
@@ -36,8 +36,6 @@ const LINK_TARGET = /\]\([ \t]*(?:<([^<>]*)>|([^\s()<>]*(?:\([^\s()<>]*\)[^\s()<
 
 const slashes = path => path.split(sep).join("/");
 
-// Windows ignores case in paths.
-const pathCase = path => (process.platform === "win32" ? path.toLowerCase() : path);
 /** The source key of a file outside the data directory. */
 const pathKey = path => pathCase(slashes(resolve(path)).replace(/\/$/, ""));
 
@@ -47,13 +45,13 @@ const pathKey = path => pathCase(slashes(resolve(path)).replace(/\/$/, ""));
 const readError = (label, code) =>
   Object.assign(new Error(`${label}: couldn't be read (${code ?? "unknown error"})`), { code });
 
-async function readText({ path, label, kind }) {
+async function readText({ path, label, document }) {
   try {
     // The path of a document is its real path. A folder on the way may have become a link since it was checked.
-    if (kind === "document" && await realpath(path) !== path) throw readError(label, "NOT_A_FILE");
+    if (document && await realpath(path) !== path) throw readError(label, "NOT_A_FILE");
     // The file may have changed since it was listed.
     const info = await lstat(path);
-    if (!info.isFile()) throw readError(label, "NOT_A_FILE");
+    if (!info.isFile() || (document && info.nlink > 1)) throw readError(label, "NOT_A_FILE");
     if (info.size > MAX_BYTES) throw readError(label, "TOO_LARGE");
     const bytes = await readFile(path);
     // Windows PowerShell writes UTF-16. Read as UTF-8, it would hide secrets from the patterns.
@@ -204,7 +202,8 @@ function makeSource(kind, { rel, ...file }, { type = kind, project = null, fallb
   const alone = ["card", "document"].includes(kind);
   const known = alone ? [] : projects.map(({ id, name }) => [id, name]).sort();
   return {
-    ...file, kind, parser: PARSERS[kind], type, project, fallback, defines, ...(document && { document }),
+    // Audra 0.11 may share the index. It keeps notes of kinds it doesn't know for good, but clears folders it doesn't list.
+    ...file, kind: kind === "document" ? "folder" : kind, parser: PARSERS[kind], type, project, fallback, defines, ...(document && { document }),
     context: contextOf([file.label, type, project, fallback, defines, known,
       ...(joined && !alone ? [[...joined].sort()] : []), ...(document ? [document.card] : [])]),
   };
@@ -546,7 +545,7 @@ function linkedKey(source, file) {
     const key = slashes(relative(source.path.slice(0, -source.key.length), target));
     if (/^(?:projects|lessons)\//.test(key)) return key;
   }
-  if (source.kind === "document") {
+  if (source.document) {
     const rel = relative(source.document.root, target);
     if (rel.split(sep)[0] !== ".." && !isAbsolute(rel)) return documentKey(source.project, slashes(rel));
   }
@@ -639,7 +638,7 @@ function documentNotes(source, body) {
 
 function partsOf(source, head, body) {
   if (source.kind === "memory") return memoryNote(source, head, body);
-  return source.kind === "document" ? documentNotes(source, body) : splitNotes(source, body);
+  return source.document ? documentNotes(source, body) : splitNotes(source, body);
 }
 
 /**
@@ -652,7 +651,7 @@ export async function parseSource(source, { projects = [], joined = null } = {})
   const label = owned ? source.label : "A file of an unknown project";
   let content;
   try {
-    content = await readText({ path: source.path, label, kind: source.kind });
+    content = await readText({ path: source.path, label, document: source.document });
   } catch (error) {
     throw Object.assign(error, { label });
   }
@@ -665,7 +664,7 @@ export async function parseSource(source, { projects = [], joined = null } = {})
   const project = source.project ?? (named ? projectId(named, projects) : source.fallback);
 
   const parts = partsOf(source, head, body);
-  const most = source.kind === "document" ? MAX_DOCUMENT_NOTES : MAX_NOTES;
+  const most = source.document ? MAX_DOCUMENT_NOTES : MAX_NOTES;
   const warnings = parts.length > most
     ? [`${source.label}: only the first ${most} of ${parts.length} notes were read`] : [];
   const notes = parts.slice(0, most).map(part => {

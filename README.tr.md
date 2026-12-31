@@ -141,10 +141,11 @@ Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır
 
 <a id="proje-belgeleri"></a>**Proje belgeleri.** Kartta "How it works" ya da "Nasıl çalışır" bölümü bulunabilir. Buradaki her madde bir okla ve o parçayı anlatan dosyalarla biter: ``- Eşitleme: çevrimdışı değişiklikleri birleştirir → `docs/esitleme.md`, `src/sync/` ``. `documents` açıksa beyin burada adı geçen Markdown dosyalarını okur; böylece arama yalnızca özeti değil, belgede yazanı da bulur. Klasörlere ve koda bakmaz. Kurulumda evet diyene kadar kapalıdır. Kapatmak için kurulumu yeniden çalıştırın. Notlar hemen gizlenir, bir sonraki dizin oluşturmada silinir.
 
-- Yalnızca o projenin kendi deposundaki dosyalar okunur. Mutlak yollar, `..`, bağlantılar, gizli dosya ve klasörler, `node_modules` ve depo içindeki başka depolar atlanır.
-- Git'in yok saydığı dosyalar atlanır, böylece özel notlarınız dışarıda kalır. Git yanıt veremezse hiçbir şey okunmaz.
+- Yalnızca o projenin kendi deposundaki dosyalar okunur. Mutlak yollar, `..`, bağlantılar, ikinci bir sabit bağlantısı (hard link) olan dosyalar, gizli dosya ve klasörler, `node_modules` ve depo içindeki başka depolar atlanır.
+- Git'in yok saydığı dosyalar atlanır, böylece özel notlarınız dışarıda kalır. Önceden commit edilmiş ya da eklenmiş (staged) bir dosya, `.gitignore` içinde adı geçse de okunur, çünkü Git onu izler. Git yanıt veremezse hiçbir şey okunmaz.
 - Bir projeden en çok 30 belge, her biri en fazla 1 MB olmak üzere okunur. Bir belgeden en çok 100 not alınır.
-- Projenin beyne katılmış olması gerekir. Bağlı çalışma ağacı değil, projenin ana klasörü kullanılır. Projeyi taşırsanız oradaki ilk mesajınız (veya `join`) yeni yerini bulur; notlar o zamana kadar durur.
+- Projenin beyne katılmış olması gerekir. Bağlı çalışma ağacı değil, projenin ana klasörü kullanılır. Uzak adresi (`origin`) olan bir projeyi taşırsanız oradaki ilk mesajınız (veya `join`) yeni yerini bulur; notlar o zamana kadar durur. Uzak adresi yoksa Audra taşınan klasörü yeni bir proje sayar ve ona ayrı bir kart gerekir.
+- Bir projenin klasörü tamamen silindiyse belge notları kalır. Kaldırmak için Audra veri klasöründeki `projects/` altında o projenin kartından "How it works" (ya da "Nasıl çalışır") bölümünü silin. Notlar bir sonraki aramada veya dizin oluşturmada gider.
 - 0.12.0 öncesinde yazılan kartlarda bu bölüm yoktur. Kartı `/audra:introduce` ile yenileyin.
 
 **Gizlilik.**

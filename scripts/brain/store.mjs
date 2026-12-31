@@ -28,7 +28,7 @@ const BUSY = ["EPERM", "EACCES", "EBUSY"];
 const RETRY_MS = [20, 50, 100];
 
 // These kinds mirror their originals. Anything else, such as a session, outlives its original.
-const MIRRORED = ["card", "lesson", "folder", "memory", "document"];
+const MIRRORED = ["card", "lesson", "folder", "memory"];
 const DATA_DIR_KINDS = ["card", "lesson"];
 
 const SOURCE_FILE = /^([0-9a-f]{16})-[0-9a-f]{16}\.json$/;
