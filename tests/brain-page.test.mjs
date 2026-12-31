@@ -469,11 +469,226 @@ test("the ping runs once a minute while the page is visible and tells when the s
   assert.deepEqual(states, [null, "stopped", "expired", null]);
 });
 
+// ---------------------------------------------------------------- live events
+
+test("a grown brain keeps the notes, projects and colours that were there", () => {
+  const model = Brain.model.build(graph([4, 3]), t);
+  const [p0, p1] = model.clusters;
+  const first = model.byId.get("n0");
+  const colors = plain([p0.color, p1.color]);
+  const data = graph([5, 3, 2], 2);
+  // A new project listed first must not take the colour of an old one.
+  data.projects.reverse();
+  const grown = Brain.model.build(data, t, model);
+  const clusterOf = id => grown.clusters.find(cluster => cluster.id === id);
+  assert.equal(clusterOf("p0"), p0);
+  assert.equal(clusterOf("p1"), p1);
+  assert.deepEqual(plain([p0.color, p1.color]), colors);
+  assert.equal(new Set(grown.clusters.map(cluster => String(cluster.color))).size, 4);
+  assert.equal(grown.byId.get("n0"), first);
+  assert.equal(p0.notes.length, 5);
+  assert.equal(first.links.length, 1, "links are not added twice");
+  const fresh = Brain.model.build(data, t);
+  assert.deepEqual(plain(grown.notes.map(note => note.local)), plain(fresh.notes.map(note => note.local)));
+});
+
+test("new notes come from outside, the others leave without a jump, and all land exactly in place", () => {
+  const { R } = Brain.layout;
+  const grow = calm => {
+    const model = Brain.model.build(graph([12]), t);
+    const standing = new Map([...model.clusters, ...model.notes].map(item => [item, item.local]));
+    Object.assign(model, Brain.model.build(graph([12, 20], 3), t, model));
+    const targets = new Map([...model.clusters, ...model.notes].map(item => [item, plain(item.local)]));
+    return { model, standing, targets, growth: Brain.growth.create(model, standing, calm) };
+  };
+  const { model, standing, targets, growth } = grow(false);
+  for (const note of model.notes) {
+    if (!standing.has(note)) assert.ok(Math.hypot(note.local[0], note.local[1]) > R * 1.5 && note.here === 0 && note.arriving);
+    else standing.get(note).forEach((value, i) => assert.ok(Math.abs(value - note.local[i]) < 1e-6));
+  }
+  const before = new Map(model.notes.map(note => [note, note.local]));
+  growth.step(0.016);
+  for (const note of standing.keys()) if (before.has(note)) assert.ok(Math.hypot(note.local[0] - before.get(note)[0], note.local[1] - before.get(note)[1]) < 5);
+  let steps = 0;
+  while (growth.step(0.05)) assert.ok((steps += 1) < 200 && growth.share < 1);
+  assert.equal(growth.share, 1);
+  for (const [item, local] of targets) assert.deepEqual(plain(item.local), local);
+  assert.ok(model.notes.every(note => note.here === 1 && !note.arriving));
+
+  const calm = grow(true);
+  for (const [item, local] of calm.targets) assert.deepEqual(plain(item.local), local, "nothing moves with reduced motion");
+  while (calm.growth.step(0.05));
+  assert.ok(calm.model.notes.every(note => note.here === 1 && !note.arriving));
+});
+
+test("a batch of events comes down to the growth and the latest event", () => {
+  const digest = events => plain(Brain.live.digest(events));
+  for (const nothing of [undefined, "x", [], [null, { kind: "future" }]]) assert.deepEqual(digest(nothing), { latest: null, grown: null });
+  const grow = (project, ...added) => ({ kind: "grow", project, added });
+  const show = { kind: "show", id: "a" };
+  assert.deepEqual(digest([{ kind: "search" }, grow("A", "1", "2"), grow("A", "2", "3"), show]), { latest: show, grown: { project: "A", added: 3 } });
+  assert.equal(digest([grow("A", "1"), grow("B", "2")]).grown.project, null);
+});
+
+test("titles stay on the screen and clear of everything else", () => {
+  const area = { left: 0, right: 380, top: 60, bottom: 700 };
+  const size = { w: 170, h: 20 };
+  const place = (x, y, taken = [], had) => Brain.live.placeLabel({ x, y, gap: 20 }, size, area, taken, had);
+  assert.equal(place(100, 300).side, 0);
+  assert.equal(place(300, 300).side, 1, "no room on the right");
+  assert.equal(place(100, 300, [], 2).side, 2, "it stays on its side");
+  assert.notEqual(place(100, 300, [{ x: 150, y: 295, w: 50, h: 20 }]).side, 0);
+  assert.equal(place(100, 300, [{ x: 0, y: 60, w: 380, h: 640 }]), null);
+});
+
+test("a visit of the camera ends where it began, and the user can take over the view", () => {
+  const model = Brain.model.build(graph([30, 20]), t);
+  for (const item of [...model.notes, ...model.clusters]) [item.x, item.z, item.y] = item.local;
+  const { camera } = createCamera();
+  const home = plain(camera.goal);
+  camera.visit(model.notes.slice(0, 3), 500);
+  assert.equal(camera.atHome, false);
+  camera.visit(model.notes.slice(5, 6), 500);
+  camera.leave();
+  assert.equal(camera.atHome, true);
+  assert.deepEqual(plain(camera.goal), home);
+
+  camera.rotate(80, 10);
+  const own = plain(camera.goal);
+  camera.visit(model.notes.slice(0, 3), 500);
+  camera.leave();
+  for (const key of ["x", "y", "z", "dist", "pitch"]) assert.ok(Math.abs(camera.goal[key] - own[key]) < 1e-6, key);
+
+  camera.visit(model.notes.slice(0, 3), 500);
+  camera.stay();
+  const taken = plain(camera.goal);
+  camera.leave();
+  assert.deepEqual(plain(camera.goal), taken);
+});
+
+// A server whose events arrive when a test says so. Requests wait like the real ones.
+function eventServer({ last = 0 } = {}) {
+  const asked = [];
+  const server = {
+    asked, waiting: null, status: 200,
+    fetch: (url, { signal }) => {
+      const after = new URLSearchParams(url.split("?")[1]).get("after");
+      asked.push(after);
+      if (server.status !== 200) return Promise.resolve(answer(null, server.status));
+      if (after === null) return Promise.resolve(answer({ last, events: [] }));
+      return new Promise((resolve, reject) => {
+        server.waiting = resolve;
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    },
+    send: body => server.waiting(answer({ events: [], ...body })),
+  };
+  return server;
+}
+
+async function followed(server, handlers = {}) {
+  const timers = fakeTimers();
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const log = [];
+  const fetch = async (url, options) => (url.startsWith("/api/events") ? server.fetch(url, options)
+    : url === "/api/session" ? answer({ token: "t" }) : url === "/api/graph" ? (log.push("graph"), answer({ notes: [] })) : answer({ version: "1" }));
+  const connection = createConnection({ ...browserAt("http://127.0.0.1:1/#code"), fetch, ...timers });
+  await connection.connect();
+  const done = connection.follow(page, {
+    onEvents: async events => { log.push(events.map(event => event.seq).join()); }, onReset: async () => { log.push("reset"); }, ...handlers,
+  });
+  await settle();
+  const show = async hidden => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+  };
+  return { timers, log, done, show };
+}
+
+test("the page asks for events from before the graph on, pauses while hidden and then catches up", async () => {
+  const server = eventServer({ last: 7 });
+  const { log, show, timers } = await followed(server);
+  assert.deepEqual(server.asked, [null, "7"]);
+  server.send({ last: 9, events: [{ seq: 8 }, { seq: 9 }] });
+  await settle();
+  assert.deepEqual(log, ["graph", "8,9"]);
+  assert.deepEqual(server.asked, [null, "7", "9"]);
+
+  await show(true);
+  timers.fire(1000);
+  await settle();
+  assert.equal(server.asked.length, 3, "nothing is asked while hidden");
+  await show(false);
+  assert.deepEqual(server.asked.slice(3), ["9"]);
+  server.send({ last: 9 });
+  await settle();
+  timers.fire(250);
+  await settle();
+  server.send({ last: 2, reset: true });
+  await settle();
+  assert.deepEqual(log, ["graph", "8,9", "reset"]);
+  timers.fire(250);
+  await settle();
+  assert.equal(server.asked.at(-1), "2");
+});
+
+test("errors are retried ever more slowly, and a batch that failed comes again", async () => {
+  const server = eventServer();
+  let failures = 1;
+  const seen = [];
+  const { timers } = await followed(server, {
+    async onEvents(events) {
+      if (failures) {
+        failures -= 1;
+        throw new Error("no graph");
+      }
+      seen.push(events[0].seq);
+    },
+  });
+  server.send({ last: 1, events: [{ seq: 1 }] });
+  await settle();
+  server.status = 500;
+  for (const ms of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+    const before = server.asked.length;
+    timers.fire(ms);
+    await settle();
+    assert.equal(server.asked.length, before + 1, ms + " ms");
+    if (ms === 30000) server.status = 200;
+  }
+  assert.equal(server.asked.at(-1), "0", "the failed batch was not taken as seen");
+  server.send({ last: 1, events: [{ seq: 1 }] });
+  await settle();
+  assert.deepEqual(seen, [1]);
+});
+
+test("a server without events, or one that no longer knows the page, is left alone", async () => {
+  const old = eventServer();
+  old.status = 404;
+  await (await followed(old)).done;
+  assert.equal(old.asked.length, 1);
+
+  const restarted = eventServer();
+  const { done, timers } = await followed(restarted);
+  restarted.send({ last: 0 });
+  await settle();
+  restarted.status = 401;
+  timers.fire(250);
+  await done;
+  assert.equal(restarted.asked.length, 3);
+});
+
+test("only the word demo asks for the demonstration, and only without a brain server", async () => {
+  assert.deepEqual(plain(await createConnection(browserAt("file:///brain/index.html#demo")).connect()), { sample: true, demo: true });
+  const fetch = async url => (url === "/api/ping" ? answer({ version: "1" }) : answer(null, 401));
+  assert.deepEqual(plain(await createConnection({ ...browserAt("http://127.0.0.1:1/#demo"), fetch }).connect()), { reason: "expired" });
+});
+
 // ---------------------------------------------------------------- the whole page in a pretended browser
 
 // Accepts every drawing call and does nothing.
 function fakeContext() {
-  const own = { createRadialGradient: () => ({ addColorStop() {} }), createPattern: () => ({}) };
+  const own = { createRadialGradient: () => ({ addColorStop() {} }), createPattern: () => ({}), measureText: text => ({ width: text.length * 7 }) };
   return new Proxy(own, { get: (target, key) => target[key] ?? (() => {}) });
 }
 
@@ -500,6 +715,9 @@ function elementClass(document, onScript) {
     append(...nodes) {
       this.children.push(...nodes);
       if (nodes[0]?.src) onScript(nodes[0]);
+    }
+    remove() {
+      this.isConnected = false;
     }
     replaceChildren(...nodes) {
       this.own = "";
@@ -564,7 +782,8 @@ function* quickPaint(model) {
   return { disc: sheet, coreDust: sheet, points: [...model.clusters, null].map(cluster => ({ cluster, color: "#fff", at: [[10, 10, 0, 1]] })) };
 }
 
-function openPage({ language = "en", url = "file:///brain/index.html", fetch, calm = false, painted = false } = {}) {
+// Waits of `patience` milliseconds and more never end.
+function openPage({ language = "en", url = "file:///brain/index.html", fetch, calm = false, painted = false, patience = 1000 } = {}) {
   let waiting = [];
   let time = 0;
   let frames = 0;
@@ -577,7 +796,7 @@ function openPage({ language = "en", url = "file:///brain/index.html", fetch, ca
   const context = vm.createContext({
     AbortController, URLSearchParams, clearTimeout, performance, document, fetch, location, history, sessionStorage: storage(),
     // Short waits are shortened further. Long ones, such as the ping and the limits of requests, never end.
-    setTimeout: (run, ms = 0) => (ms < 1000 ? setTimeout(run, Math.min(ms, 5)) : undefined),
+    setTimeout: (run, ms = 0) => (ms < patience ? setTimeout(run, Math.min(ms, 5)) : undefined),
     addEventListener() {}, navigator: { language }, devicePixelRatio: 1, innerWidth: 390, innerHeight: 800,
     matchMedia: () => Object.assign(new EventTarget(), { matches: calm }),
     requestAnimationFrame: run => waiting.push(run),
@@ -592,13 +811,28 @@ function openPage({ language = "en", url = "file:///brain/index.html", fetch, ca
       }
     },
   });
+  let app = null;
   for (const file of SCRIPTS) {
+    if (file === "galaxy.js") {
+      const { create } = context.Brain.live;
+      context.Brain.live.create = given => create(app = given);
+    }
     // Painting the disc takes seconds here, so only one test does it.
     if (file === "galaxy.js" && !painted) context.Brain.disc.paint = quickPaint;
     compiled.get(file).runInContext(context);
   }
 
   const $ = id => document.getElementById(id);
+  // Everything the live line has said.
+  const said = [];
+  let line = "";
+  Object.defineProperty($("live"), "textContent", {
+    get: () => line,
+    set(text) {
+      line = String(text);
+      if (line) said.push(line);
+    },
+  });
   // Runs the frame the page has asked for, if any.
   async function tick() {
     const due = waiting;
@@ -612,7 +846,7 @@ function openPage({ language = "en", url = "file:///brain/index.html", fetch, ca
     return due.length > 0;
   }
   return {
-    $, document, Brain: context.Brain, frames: () => frames,
+    $, document, said, Brain: context.Brain, frames: () => frames, app: () => app,
     async run(count = 60) {
       for (let i = 0; i < count; i += 1) await tick();
     },
@@ -757,4 +991,123 @@ test("an empty brain, an expired code, a stopped server and an error each say wh
     assert.equal(page.$("finder").hidden, true);
     assert.equal(page.Brain.sampleData, undefined);
   }
+});
+
+// A page on a server whose graph and events the test controls.
+async function livePage(data, options = {}) {
+  const events = eventServer();
+  const server = { graph: data, events, seq: 0 };
+  const fetch = async (url, given) => {
+    if (url === "/api/session") return answer({ token: "t" });
+    if (!given.headers.Authorization) return answer(null, 401);
+    if (url.startsWith("/api/events")) return events.fetch(url, given);
+    return answer(url === "/api/graph" ? server.graph : { version: "1" });
+  };
+  // Shorter than the time an event stays on show, so it stays until the next one.
+  const page = openPage({ url: "http://127.0.0.1:1/#code", fetch, patience: 3000, ...options });
+  await page.until(() => events.waiting);
+  await page.run(200);
+  server.send = async event => {
+    const { send } = events;
+    server.seq += 1;
+    send({ last: server.seq, events: [{ seq: server.seq, ...event }] });
+    events.waiting = null;
+    await page.until(() => events.waiting);
+  };
+  return { page, server };
+}
+
+test("a search shows in the galaxy, best notes first, and the next event replaces it", async () => {
+  const { page, server } = await livePage(graph([12, 6]));
+  const { state, camera, model } = page.app();
+  await server.send({ kind: "search", query: "<b>quota</b>", results: ["n3", "gone", "n5"], total: 3 });
+  await page.until(() => page.said.length === 2);
+  assert.deepEqual(page.said, [t.live.searching("<b>quota</b>"), t.live.found(3)]);
+  assert.deepEqual([...state.live.notes.keys()].map(note => note.id), ["n3", "n5"]);
+  assert.equal(camera.atHome, false);
+  const order = [];
+  await page.until(() => {
+    for (const id of ["n3", "n5"]) if (model.byId.get(id).flare > 0.3 && !order.includes(id)) order.push(id);
+    return order.length === 2;
+  });
+  assert.deepEqual(order, ["n3", "n5"]);
+  assert.ok(model.byId.get("n0").goal < 1);
+
+  await server.send({ kind: "show", id: "n1" });
+  assert.deepEqual([...state.live.notes.keys()].map(note => note.id), ["n1"]);
+  assert.equal(page.said.at(-1), t.live.opened("Note 1"));
+  assert.equal(page.$("panel").hidden, true, "the note panel is not forced open");
+  // This one ends by itself, since an empty search stays only briefly.
+  await server.send({ kind: "search", query: "x", results: [], total: 0 });
+  await page.until(() => !state.live);
+  assert.equal(page.said.at(-1), t.live.none);
+  assert.equal(camera.atHome, true);
+  await page.until(() => model.notes.every(note => note.lit === 1 && note.flare === 0));
+});
+
+test("an event leaves the view and the selection of a busy user alone", async () => {
+  const { page, server } = await livePage(graph([12, 6]));
+  const { state, camera, model, openNote } = page.app();
+  openNote(model.byId.get("n2"));
+  await page.run(5);
+  const { dist } = camera.goal;
+  await server.send({ kind: "search", query: "a", results: ["n14"], total: 1 });
+  await page.until(() => model.byId.get("n14").flare > 0.5);
+  assert.equal(state.live.quiet, true);
+  assert.equal(camera.goal.dist, dist);
+  assert.equal(state.selected.id, "n2");
+  assert.equal(model.byId.get("n0").goal, 1, "nothing is dimmed for the event");
+});
+
+test("the first project fills the empty brain, later notes join it, and the page rests again", async () => {
+  for (const calm of [false, true]) {
+    const { page, server } = await livePage({ projects: [], notes: [], links: [] }, { calm });
+    assert.equal(page.$("notice-title").textContent, t.notices.empty[0]);
+    assert.equal(page.$("finder").hidden, true);
+    const { model, state, camera } = page.app();
+    assert.equal(state.empty, true);
+
+    server.graph = graph([24]);
+    server.graph.notes[0].type = "memory";
+    await server.send({ kind: "grow", project: "<i>Audra</i>", added: server.graph.notes.map(note => note.id), total: 24 });
+    assert.equal(page.said.at(-1), t.live.grown("<i>Audra</i>", 24));
+    assert.equal(page.$("finder").hidden, false);
+    await page.until(() => page.$("notice").hidden && page.$("count").textContent === t.inScope(24) && model.notes.every(note => !note.arriving));
+    assert.ok([...page.$("legend").children].some(item => item.textContent === t.types.memory));
+    assert.equal(page.$("names").children.length, 1);
+
+    const [first] = model.notes;
+    server.graph = graph([24, 10]);
+    await server.send({ kind: "grow", project: null, added: ["n24"], total: 34 });
+    assert.equal(page.said.at(-1), t.live.grown("", 10));
+    await page.until(() => page.$("count").textContent === t.inScope(34) && model.notes.every(note => !note.arriving));
+    assert.equal(model.notes[0], first);
+    assert.equal(camera.atHome, true);
+    if (calm) await page.rest();
+  }
+});
+
+test("after a reset the page loads the notes again, and a deleted brain is empty again", async () => {
+  const { page, server } = await livePage(graph([5]));
+  const { model, openNote } = page.app();
+  openNote(model.notes[0]);
+  server.graph = { projects: [], notes: [], links: [] };
+  server.events.send({ last: 0, reset: true });
+  await page.until(() => !model.notes.length);
+  await page.run(20);
+  assert.equal(page.$("panel").hidden, true);
+  assert.equal(page.$("finder").hidden, true);
+  assert.equal(page.$("notice-title").textContent, t.notices.empty[0]);
+});
+
+test("the demonstration plays from an empty brain to an opened note", async () => {
+  const page = openPage({ language: "tr", url: "file:///brain/index.html#demo", patience: 12000 });
+  const { live, notices } = Brain.strings.STRINGS.tr;
+  await page.until(() => page.app());
+  assert.equal(page.$("notice-title").textContent, notices.empty[0]);
+  await page.until(() => page.said.some(text => text.startsWith("Claude açtı: ")));
+  const [first, second] = page.said;
+  assert.match(first, /^Sera İzleme eklendi: \d+ not$/);
+  assert.match(second, /^Nöbet Çizelgesi eklendi: \d+ not$/);
+  assert.ok(page.said.includes(live.searching("test")));
 });

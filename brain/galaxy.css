@@ -191,6 +191,13 @@ button {
   white-space: nowrap;
 }
 
+#count {
+  flex: none;
+  color: var(--soft);
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+}
+
 #clear {
   min-height: 32px;
   color: var(--soft);
@@ -262,6 +269,41 @@ button {
   height: 20px;
 }
 
+/* What Claude is doing right now */
+
+#live {
+  position: fixed;
+  bottom: 56px;
+  left: 50%;
+  width: max-content;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 8px 14px;
+  border-left: 2px solid var(--star);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition: opacity 0.4s, transform 0.4s;
+}
+
+#live.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* The interface comes with the first notes. */
+.first-notes #finder,
+.first-notes #edge {
+  animation: appear 1.6s backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Edge */
 
 #edge {
@@ -281,6 +323,15 @@ button {
 #controls {
   display: flex;
   gap: 18px;
+}
+
+#legend {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+#controls {
+  flex: none;
 }
 
 #legend li {
@@ -329,6 +380,23 @@ button:hover,
   bottom: 56px;
   padding: 12px 18px;
   transform: translateX(-50%);
+}
+
+/* The empty brain: a sentence just below the quiet core. */
+#notice.bare {
+  top: calc(50% + 44px);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: center;
+  text-shadow: 0 0 6px var(--space), 0 0 14px var(--space), 0 0 28px var(--space);
+  text-wrap: balance;
+  transform: translateX(-50%);
+  transition: opacity 0.6s;
+}
+
+#notice.gone {
+  opacity: 0;
 }
 
 #notice-title {
@@ -461,6 +529,11 @@ button:hover,
   font-size: var(--small);
 }
 
+.panel-open #live {
+  left: calc(50% - 206px);
+  max-width: min(460px, calc(100vw - 444px));
+}
+
 .panel-open #controls {
   margin-right: 412px;
 }
@@ -498,6 +571,17 @@ button:hover,
     bottom: 100px;
   }
 
+  #live {
+    bottom: 100px;
+    padding: 6px 12px;
+  }
+
+  .panel-open #live {
+    bottom: calc(56% + 12px);
+    left: 50%;
+    max-width: calc(100vw - 32px);
+  }
+
   #edge {
     flex-direction: column-reverse;
     gap: 4px;
@@ -507,7 +591,16 @@ button:hover,
 
   #legend {
     justify-content: space-between;
-    gap: 8px;
+    gap: 0 6px;
+  }
+
+  #legend li {
+    gap: 3px;
+  }
+
+  #legend .glyph {
+    width: 16px;
+    height: 16px;
   }
 
   #controls {
@@ -541,5 +634,12 @@ button:hover,
   .panel-open #edge,
   .panel-open #drop {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #live {
+    transform: translate(-50%, 0);
+    transition: opacity 0.4s;
   }
 }

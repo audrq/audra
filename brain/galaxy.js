@@ -4,13 +4,17 @@
 
   const { byId, clamp, el } = Brain.base;
   const { TYPES, LOOSE_COLOR } = Brain.model;
-  const { showNotice } = Brain.panel;
+  const { showNotice, fadeNotice } = Brain.panel;
 
   // Keep this width in step with galaxy.css.
   const COMPACT = 720;
   const SAMPLE = "sample-data.js";
   // One step of painting the disc; short enough to keep the page answering.
   const SLICE_MS = 20;
+  // Shorter still when the galaxy is already on show and moving.
+  const REPAINT_SLICE_MS = 7;
+  // The disc is painted again only when a project has moved along its arm by more than this share of the radius.
+  const SHIFT = 0.02;
   // The disc turns a few pixels a second, so it needs few frames until something else moves.
   const DRIFT_HOME_MS = 66;
   const DRIFT_NEAR_MS = 33;
@@ -56,9 +60,9 @@
     });
   }
 
-  function paintInSlices(steps, done) {
+  function paintInSlices(steps, sliceMs, done) {
     const slice = () => {
-      const end = performance.now() + SLICE_MS;
+      const end = performance.now() + sliceMs;
       let step = steps.next();
       while (!step.done && performance.now() < end) step = steps.next();
       if (step.done) done(step.value);
@@ -66,6 +70,11 @@
     };
     setTimeout(slice);
   }
+
+  // Which project lies where along the arms.
+  const stretchesOf = arms => arms.map(arm => arm.parts.map(({ id, from, to }) => ({ id, from, to })));
+  const sameStretches = (a, b) => a.length === b.length && a.every((parts, i) => parts.length === b[i].length
+    && parts.every((part, j) => part.id === b[i][j].id && Math.abs(part.from - b[i][j].from) < SHIFT && Math.abs(part.to - b[i][j].to) < SHIFT));
 
   // The part of the screen that the interface leaves open.
   function freeArea(view) {
@@ -88,20 +97,22 @@
   }
 
   // Shows one set of notes. `connection` is null for sample data and when the server gave no notes.
-  function open(data, { connection = null, reportProblem = () => {} } = {}) {
+  // `reload` gets the notes again after the brain has grown.
+  function open(data, { connection = null, reportProblem = () => {}, reload = connection?.graph } = {}) {
     const model = Brain.model.build(data, t);
-    showLegend(model);
     const view = { w: 1, h: 1, focal: 1, compact: false, calm: calm.matches };
     const state = {
       selected: null, hovered: null, active: null, held: false, paused: false,
       // A project gets the focus from the pointer, from the keyboard on its name, or from the list.
       pointed: null, named: null, listed: null, focus: null,
       searching: false, typed: false, hits: 0,
+      // live: the event on show, { kind, notes: Map of note to rank, age, due, quiet }.
+      live: null, empty: Boolean(data) && !model.notes.length,
     };
     const area = () => freeArea(view);
-    const app = { t, model, view, state, connection, reportProblem, showDate, relight, wake };
+    const app = { t, model, view, state, connection, reportProblem, showDate, relight, wake, area, coverNames, reload, grow };
     const camera = app.camera = Brain.camera.create(view, area, refitted => {
-      if (refitted) app.names.refit(["finder", "legend", "controls", "panel"].map(coveredBy).filter(Boolean));
+      if (refitted) coverNames();
       wake();
     });
     const scene = app.scene = Brain.scene.create({ canvas: byId("sky"), view, camera, model, state });
@@ -122,6 +133,7 @@
       camera.flyToCluster(cluster);
     };
     const pointer = Brain.pointer.create(app);
+    const live = app.live = Brain.live.create(app);
     const pacer = Brain.pacer.create(Brain.scene.LEVELS.length);
 
     let frameId = 0;
@@ -129,17 +141,28 @@
     let last = 0;
     let ready = false;
     let wasQuick = false;
+    let growth = null;
+    let countedFrom = 0;
+    let painting = false;
+    let painted = null;
 
     function coveredBy(id) {
       const box = byId(id).getBoundingClientRect();
       return box.width ? { x: box.left, y: box.top, w: box.width, h: box.height } : null;
     }
 
+    // Keeps the names clear of the interface.
+    function coverNames() {
+      app.names.refit(["finder", "legend", "controls", "panel", ...(app.live?.speaking ? ["live"] : [])].map(coveredBy).filter(Boolean));
+      wake();
+    }
+
     // Sets how bright everything should be: matches over other notes, the focused project over the others.
     function relight() {
       const focus = state.focus = state.pointed || state.named || state.listed;
       const others = state.typed ? 0.12 : 0.45;
-      for (const note of model.notes) note.goal = (note.hit ? 1 : others) * (focus && note.cluster !== focus ? 0.4 : 1);
+      const found = state.live && !state.live.quiet ? state.live.notes : null;
+      for (const note of model.notes) note.goal = (note.hit && (!found || found.has(note)) ? 1 : others) * (focus && note.cluster !== focus ? 0.4 : 1);
       for (const cluster of model.clusters) {
         const matched = !state.searching || cluster.notes.some(note => note.hit);
         cluster.goal = cluster === focus ? 1 : matched ? (focus ? 0.4 : 1) : 0;
@@ -163,7 +186,7 @@
       if (frameId) return;
       if (quick) wake();
       else if (drifting()) timer = setTimeout(wake, camera.atHome ? DRIFT_HOME_MS : DRIFT_NEAR_MS);
-      else if (animated() && (state.selected || state.typed)) timer = setTimeout(wake, DRIFT_NEAR_MS);
+      else if (animated() && (state.selected || state.typed || state.live)) timer = setTimeout(wake, DRIFT_NEAR_MS);
       else last = 0;
     }
 
@@ -174,14 +197,82 @@
       if (last && wasQuick && pacer.add(now - last)) scene.resize(pacer.level);
       last = now;
       const flying = camera.step(passed, { drifting: turning, held: state.held, ready });
+      const growing = growth ? stepGrowth(passed) : false;
       scene.placeNotes();
+      const flaring = live.step(passed);
       const fading = scene.fade(passed);
       const moving = flying || state.held;
-      scene.draw({ moving, drifting: turning, fading, animated: animated(), passed });
+      scene.draw({ moving, drifting: turning, animated: animated(), passed });
       const naming = names.draw(scene.ctx, { moving, passed, selected: state.selected, focus: state.focus });
+      const labelling = live.draw(scene.ctx, passed);
       pointer.placeTip();
-      wasQuick = flying || fading || naming;
+      wasQuick = flying || growing || flaring || fading || naming || labelling;
       schedule(wasQuick);
+    }
+
+    function stepGrowth(passed) {
+      const growing = growth.step(passed);
+      scene.placeNotes(true);
+      showCount(Math.round(countedFrom + (model.notes.length - countedFrom) * growth.share));
+      if (growing) return true;
+      growth = null;
+      // What the camera frames has its final place only now.
+      camera.refit();
+      repaint();
+      return false;
+    }
+
+    function showCount(count) {
+      const text = t.inScope(count);
+      if (byId("count").textContent !== text) byId("count").textContent = text;
+    }
+
+    function showInterface() {
+      showLegend(model);
+      for (const id of ["finder", "edge", "names"]) byId(id).hidden = !model.notes.length;
+    }
+
+    // Takes in the notes of a changed brain without starting over. Gives the number of new ones.
+    function grow(data) {
+      if (!Array.isArray(data?.notes)) throw new Error("no notes");
+      const standing = new Map([...model.clusters, ...model.notes].map(item => [item, item.local]));
+      const wasEmpty = state.empty;
+      countedFrom = model.notes.length;
+      Object.assign(model, Brain.model.build(data, t, model));
+      const added = model.notes.filter(note => !standing.has(note));
+      state.empty = !model.notes.length;
+      const isGone = note => note && model.byId.get(note.id) !== note;
+      if (isGone(state.selected)) panel.close();
+      if (isGone(state.active)) state.active = null;
+      if (isGone(state.hovered)) pointer.leave();
+      growth = Brain.growth.create(model, standing, view.calm);
+      showInterface();
+      if (wasEmpty && !state.empty) {
+        document.body.classList.add("first-notes");
+        fadeNotice(t);
+      } else if (state.empty && !wasEmpty) showNotice(t, "empty");
+      names.sync();
+      scene.refresh();
+      finder.refresh(added);
+      relight();
+      coverNames();
+      return added.length;
+    }
+
+    // Paints the disc if its arms no longer match the notes. The old one stays on show until then.
+    function repaint() {
+      const stretches = stretchesOf(model.arms);
+      if (painting || (painted && sameStretches(painted, stretches))) return;
+      painting = true;
+      paintInSlices(Brain.disc.paint({ clusters: model.clusters, arms: model.arms }, small), painted ? REPAINT_SLICE_MS : SLICE_MS, art => {
+        painting = false;
+        painted = stretches;
+        ready = true;
+        scene.setArt(art);
+        wake();
+        // The brain may have grown meanwhile. While its notes still move, the end of that asks again.
+        if (!growth) repaint();
+      });
     }
 
     function resize() {
@@ -231,16 +322,18 @@
         else finder.escape();
       }
     });
-    // Any input ends the opening flight.
+    // Any input ends the opening flight and hands the view to the user.
     for (const type of ["pointerdown", "wheel", "keydown", "input"]) {
       addEventListener(type, () => {
+        live.touch();
         if (!camera.inIntro) return;
         camera.jump();
         wake();
       }, { capture: true, passive: true });
     }
 
-    for (const id of ["finder", "edge", "names"]) byId(id).hidden = !model.notes.length;
+    showInterface();
+    showCount(model.notes.length);
     scene.placeNotes();
     showMotion();
     resize();
@@ -248,11 +341,24 @@
     if (!view.calm) camera.startIntro();
     finder.render();
     const small = Math.min(view.w, view.h) <= COMPACT && Math.max(view.w, view.h) <= 1000;
-    paintInSlices(Brain.disc.paint(model, small), art => {
-      ready = true;
-      scene.setArt(art);
-      wake();
-    });
+    repaint();
+    return app;
+  }
+
+  // Plays the made-up events the same way as those of a server.
+  function openDemo({ start: empty, steps }) {
+    let graph = empty;
+    showNotice(t, "empty");
+    const { live } = open(empty, { reload: async () => graph });
+    function play([step, ...rest]) {
+      if (!step) return;
+      setTimeout(async () => {
+        graph = step.graph || graph;
+        await live.take([step.event]);
+        play(rest);
+      }, step.wait);
+    }
+    play(steps);
   }
 
   async function start() {
@@ -261,18 +367,25 @@
     // A new code typed or pasted into an open tab starts over with it.
     addEventListener("hashchange", () => location.hash.length > 1 && location.reload());
     const connection = Brain.connection.create({ fetch: (...args) => fetch(...args), location, history, storage: () => sessionStorage });
-    const { graph, sample, reason } = await connection.connect({ onSlow: () => showNotice(t, "waiting") });
+    const { graph, sample, demo, reason } = await connection.connect({ onSlow: () => showNotice(t, "waiting") });
     showNotice(t, reason || null);
     if (sample) {
       byId("sample").hidden = false;
-      return open(await loadSample());
+      const data = await loadSample();
+      return demo ? openDemo(Brain.sampleDemo()) : open(data);
     }
     if (reason) return open(null);
     const reportProblem = problem => showNotice(t, problem, { small: true });
     if (!Array.isArray(graph?.notes) || !graph.notes.length) showNotice(t, "empty");
-    open(graph, { connection, reportProblem });
+    const { live, model } = open(graph, { connection, reportProblem });
     // An empty page keeps its own notice until there is something worse to say.
-    connection.watch(document, problem => (problem || graph?.notes?.length) && reportProblem(problem));
+    let hadProblem = false;
+    connection.watch(document, problem => {
+      if (problem || model.notes.length) reportProblem(problem);
+      else if (hadProblem) showNotice(t, "empty");
+      hadProblem = Boolean(problem);
+    });
+    connection.follow(document, { onEvents: live.take, onReset: live.reset });
   }
 
   start();

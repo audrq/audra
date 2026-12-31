@@ -2,7 +2,7 @@
 (Brain => {
   "use strict";
 
-  const TYPES = ["card", "decision", "lesson", "session"];
+  const TYPES = ["card", "decision", "lesson", "session", "memory"];
   const PALETTE = [
     [255, 190, 112], [122, 190, 255], [120, 226, 190], [255, 142, 122], [214, 222, 128], [240, 158, 200],
     [110, 214, 232], [226, 178, 146],
@@ -27,34 +27,51 @@
   // Notes without a date come last.
   const newerFirst = (a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1);
 
+  const colorAt = i => PALETTE[i] || hueColor(i);
+
   // `lit` and `glow` move towards their goals while drawing.
   const createCluster = (id, name, color) => ({ id, name, color, notes: [], lit: 1, goal: 1, glow: 0, glowGoal: 0, x: 0, y: 0, z: 0 });
 
-  function createNote(raw, cluster, t) {
+  function contentOf(raw, cluster, t) {
     return {
       id: raw.id, cluster, type: TYPES.includes(raw.type) ? raw.type : "session",
       title: textOf(raw.title).trim() || t.untitled, text: textOf(raw.text), truncated: raw.truncated === true,
       source: textOf(raw.source), date: textOf(raw.date), tags: listOf(raw.tags).map(String),
-      links: [], hit: true, lit: 1, goal: 1, x: 0, y: 0, z: 0, sx: 0, sy: 0, depth: 0,
+      links: [], fields: undefined,
     };
   }
+  // `here` is how far a new note has appeared; `flare` is the light of a live event.
+  const createNote = () => ({
+    hit: true, lit: 1, goal: 1, here: 1, arriving: false, flare: 0, flareSize: 0, x: 0, y: 0, z: 0, sx: 0, sy: 0, depth: 0,
+  });
 
   // Takes the graph of the server or the sample data. Missing and unknown values must never break the page.
-  function build(data, t) {
+  // `before` is the model on show: what is still there stays the same object with the same colour, so it can move on.
+  function build(data, t, before = null) {
     const clusters = new Map();
+    const old = new Map(before?.clusters.map(cluster => [cluster.id, cluster]));
+    const colors = new Set([...old.values()].map(cluster => String(cluster.color)));
+    function newColor() {
+      let i = clusters.size;
+      if (before) for (i = 0; colors.has(String(colorAt(i))); i += 1);
+      colors.add(String(colorAt(i)));
+      return colorAt(i);
+    }
+    const reuse = (cluster, name) => Object.assign(cluster, { name, notes: [], arm: null });
     const clusterFor = (id, name) => {
       if (!clusters.has(id)) {
-        const i = clusters.size;
-        clusters.set(id, createCluster(id, textOf(name) || String(id), PALETTE[i] || hueColor(i)));
+        const label = textOf(name) || String(id);
+        clusters.set(id, old.has(id) ? reuse(old.get(id), label) : createCluster(id, label, newColor()));
       }
       return clusters.get(id);
     };
     for (const project of listOf(data?.projects)) if (project?.id) clusterFor(project.id, project.name);
-    const loose = createCluster(null, t.loose, LOOSE_COLOR);
+    const loose = old.has(null) ? reuse(old.get(null), t.loose) : createCluster(null, t.loose, LOOSE_COLOR);
     const byId = new Map();
     const notes = listOf(data?.notes).filter(Boolean).map(raw => {
       const cluster = raw.project ? clusterFor(raw.project) : loose;
-      const note = createNote(raw, cluster, t);
+      const known = byId.has(raw.id) ? null : before?.byId.get(raw.id);
+      const note = Object.assign(known || createNote(), contentOf(raw, cluster, t));
       cluster.notes.push(note);
       byId.set(note.id, note);
       return note;
