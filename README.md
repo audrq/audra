@@ -158,7 +158,7 @@ The brain is a local memory you can see and search. It turns your project cards,
 
 ## Data and privacy
 
-Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both.
+Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both. Until setup is done, `setup-state.json` holds whether you chose "not now" and hashes of the sessions where setup was offered.
 
 Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. The card reminder stores a prompt count under a hash of the session and project IDs. Neither saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
 
