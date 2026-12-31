@@ -98,7 +98,7 @@ Danışmanın, çalıştığınız uygulamayla aynı olması gerekmez. Örneğin
 ## Nasıl çalışır?
 
 - [`/audra:setup`](skills/setup/SKILL.md) tercihlerinizi kaydeder. Ayarları değiştirmek veya kontrolleri kapatmak için aynı komutu yeniden çalıştırın.
-- [`/audra:plan`](skills/plan/SKILL.md) isteğinizi netleştirir, işi adımlara böler ve her adım için model ve efor seçer. Büyük işlerde danışmana başvurur, sonucu ana oturum doğrular.
+- [`/audra:plan`](skills/plan/SKILL.md) isteğinizi netleştirir, işi adımlara böler ve her adım için model ve efor seçer. Büyük işlerde danışmana başvurur, sonucu ana oturum doğrular. Görsel sonucu olan işlerde önce tasarım seçenekleri gösterir ve onayınızı bekler; sormadan ilerlemesini söylediyseniz bu adımı atlar.
 - [`/audra:introduce`](skills/introduce/SKILL.md) projeyi bir kez okur ve proje kartını kaydeder. Çalışanlar projede değişiklik yapmadan önce bu kartı okur.
 - [`/audra:lessons`](skills/lessons/SKILL.md) bir sorunla karşılaştığınızda kendi notlarınızda arama yapar ve işe yaradığı doğrulanan çözümleri kaydeder. Defter başlangıçta boştur.
 

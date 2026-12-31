@@ -20,8 +20,20 @@ Follow the user's and project's rules throughout. This skill grants no permissio
 ## Clarify and write down the plan
 
 - Read the request, repository and relevant docs before asking questions. For a small change, one or two questions about purpose or future use may suffice. For larger work, cover the audience, scope, exclusions, design and success criteria. Group open questions, give options and recommend a choice.
-- Skip questions when the change is unambiguous, the next step is diagnosing a bug, or the user asked you to proceed. Summarize the goal briefly. If there are several viable approaches, explain the tradeoffs and recommend one.
+- Skip questions when the change is unambiguous, the next step is diagnosing a bug, or the user asked you to proceed. Work with a design choice still follows [Plan a design first](#plan-a-design-first). Summarize the goal briefly. If there are several viable approaches, explain the tradeoffs and recommend one.
 - For a small job, write a sentence or two in chat. For longer, multi-session or multi-agent work, write a short plan in the project's plan directory or `docs/plans/YYYY-MM-DD-<topic>.md` when allowed. Include the goal, decisions, ordered tasks, affected files, how to verify each task and what's out of scope. Share a summary, get any required approval and mark completed tasks as you go.
+
+## Plan a design first
+
+For work with a visible result, such as a site, page, app screen, interface or artwork, do this before writing the plan:
+
+1. Size it: one element, one screen or page, or the whole product.
+2. Design it as a whole. Consider colour, type, layout and how the parts fit together. A small change must suit the existing design.
+3. When it helps, search the web for visuals and examples that suit this project, and give their sources. They are for ideas; don't copy someone else's artwork into the project without permission. If you can't search, say so.
+4. Show the user the designs that best fit their wishes and the project, usually two or three with a recommendation, as images or rough mockups, and ask them to choose.
+5. Write the plan only after they approve. Don't start building before that.
+
+Skip this for a small fix with no design choice, or when the user told you to proceed without asking.
 
 ## Diagnose before editing
 

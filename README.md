@@ -98,7 +98,7 @@ The advisor doesn't have to be the app you work in. If you use Codex with Claude
 ## What changes
 
 - [`/audra:setup`](skills/setup/SKILL.md) saves your choices. Run it again to change them or turn off any check.
-- [`/audra:plan`](skills/plan/SKILL.md) clarifies the goal, lays out the work, chooses models and effort, asks the advisor about larger work and has the main session verify the result.
+- [`/audra:plan`](skills/plan/SKILL.md) clarifies the goal, lays out the work, chooses models and effort, asks the advisor about larger work and has the main session verify the result. For work with a visible result, it first shows you design options and waits for your approval, unless you told it to proceed without asking.
 - [`/audra:introduce`](skills/introduce/SKILL.md) reads a project once and saves a project card. Workers read it before they change the project.
 - [`/audra:lessons`](skills/lessons/SKILL.md) searches your own notes when you're stuck and records verified fixes. The notebook starts empty.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- The planning skill now plans a design first for work with a visible result: it sizes the job, designs it as a whole, shows you options and waits for your approval before writing the plan. It skips this for small fixes with no design choice, or when you told it to proceed.
+
 ## 0.7.0
 
 - Setup now covers Cursor (Grok Build), GitHub Copilot CLI, OpenCode and other apps that read Agent Skills. None of them has been tried yet. They need no membership, and their worker tables use the app's own subagents plus your enabled tools.
