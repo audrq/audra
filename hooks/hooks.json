@@ -27,6 +27,14 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/setup-start.mjs"
             ],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/brain-grow.mjs"
+            ],
+            "timeout": 10
           }
         ]
       }
