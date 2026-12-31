@@ -1,0 +1,279 @@
+// Starts the page: gets the notes, joins the parts and runs the frames. The other scripts only define things.
+(Brain => {
+  "use strict";
+
+  const { byId, clamp, el } = Brain.base;
+  const { TYPES, LOOSE_COLOR } = Brain.model;
+  const { showNotice } = Brain.panel;
+
+  // Keep this width in step with galaxy.css.
+  const COMPACT = 720;
+  const SAMPLE = "sample-data.js";
+  // One step of painting the disc; short enough to keep the page answering.
+  const SLICE_MS = 20;
+  // The disc turns a few pixels a second, so it needs few frames until something else moves.
+  const DRIFT_HOME_MS = 66;
+  const DRIFT_NEAR_MS = 33;
+
+  const lang = Brain.strings.pickLanguage(navigator.language);
+  const t = Brain.strings.STRINGS[lang];
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+  const dateFormat = new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  function showDate(value) {
+    if (!value) return t.noDate;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
+  }
+
+  function showTexts() {
+    document.documentElement.lang = lang;
+    document.title = t.pageTitle;
+    for (const node of document.querySelectorAll("[data-text]")) node.textContent = t[node.dataset.text];
+    for (const node of document.querySelectorAll("[data-label]")) node.setAttribute("aria-label", t[node.dataset.label]);
+    for (const node of document.querySelectorAll("[data-placeholder]")) node.placeholder = t[node.dataset.placeholder];
+  }
+
+  // Only the kinds of notes that are really there; a page without sessions has no "session" in its legend.
+  function showLegend(model) {
+    const used = new Set(model.notes.map(note => note.type));
+    byId("legend").replaceChildren(...TYPES.filter(type => used.has(type)).map(type => {
+      const item = el("li");
+      item.append(glyph(type), el("span", "", t.types[type]));
+      return item;
+    }));
+  }
+  const glyph = type => Brain.sprites.glyph(type, LOOSE_COLOR);
+
+  // Loaded only without a server, so made-up notes can never appear among real ones.
+  function loadSample() {
+    return new Promise((resolve, reject) => {
+      const script = el("script");
+      script.src = SAMPLE;
+      script.addEventListener("load", () => resolve(Brain.sampleData));
+      script.addEventListener("error", reject);
+      document.head.append(script);
+    });
+  }
+
+  function paintInSlices(steps, done) {
+    const slice = () => {
+      const end = performance.now() + SLICE_MS;
+      let step = steps.next();
+      while (!step.done && performance.now() < end) step = steps.next();
+      if (step.done) done(step.value);
+      else setTimeout(slice);
+    };
+    setTimeout(slice);
+  }
+
+  // The part of the screen that the interface leaves open.
+  function freeArea(view) {
+    const panelOpen = !byId("panel").hidden;
+    const dropOpen = !byId("drop").hidden;
+    const area = { left: 0, right: view.w, top: 0, bottom: view.h };
+    if (view.compact) {
+      area.top = 60;
+      area.bottom = panelOpen ? view.h * 0.44 : view.h - 88;
+      if (!panelOpen && dropOpen) area.top = Math.min(byId("finder").getBoundingClientRect().bottom + 8, area.bottom - 140);
+      return area;
+    }
+    if (dropOpen) area.left = 372;
+    if (panelOpen) area.right = view.w - 424;
+    // Too narrow for both: the panel matters more than the list.
+    if (area.right - area.left < 240) area.left = 0;
+    area.bottom -= 44;
+    area.top = 12;
+    return area;
+  }
+
+  // Shows one set of notes. `connection` is null for sample data and when the server gave no notes.
+  function open(data, { connection = null, reportProblem = () => {} } = {}) {
+    const model = Brain.model.build(data, t);
+    showLegend(model);
+    const view = { w: 1, h: 1, focal: 1, compact: false, calm: calm.matches };
+    const state = {
+      selected: null, hovered: null, active: null, held: false, paused: false,
+      // A project gets the focus from the pointer, from the keyboard on its name, or from the list.
+      pointed: null, named: null, listed: null, focus: null,
+      searching: false, typed: false, hits: 0,
+    };
+    const area = () => freeArea(view);
+    const app = { t, model, view, state, connection, reportProblem, showDate, relight, wake };
+    const camera = app.camera = Brain.camera.create(view, area, refitted => {
+      if (refitted) app.names.refit(["finder", "legend", "controls", "panel"].map(coveredBy).filter(Boolean));
+      wake();
+    });
+    const scene = app.scene = Brain.scene.create({ canvas: byId("sky"), view, camera, model, state });
+    const names = app.names = Brain.names.create({
+      holder: byId("names"), view, camera, model, freeArea: area,
+      onFocus(cluster) {
+        state.named = cluster;
+        relight();
+      },
+      onChoose: cluster => app.flyToCluster(cluster),
+    });
+    const finder = app.finder = Brain.finder.create(app);
+    const panel = Brain.panel.create(app);
+    app.openNote = panel.open;
+    app.closeNote = panel.close;
+    app.flyToCluster = cluster => {
+      panel.close();
+      camera.flyToCluster(cluster);
+    };
+    const pointer = Brain.pointer.create(app);
+    const pacer = Brain.pacer.create(Brain.scene.LEVELS.length);
+
+    let frameId = 0;
+    let timer = 0;
+    let last = 0;
+    let ready = false;
+    let wasQuick = false;
+
+    function coveredBy(id) {
+      const box = byId(id).getBoundingClientRect();
+      return box.width ? { x: box.left, y: box.top, w: box.width, h: box.height } : null;
+    }
+
+    // Sets how bright everything should be: matches over other notes, the focused project over the others.
+    function relight() {
+      const focus = state.focus = state.pointed || state.named || state.listed;
+      const others = state.typed ? 0.12 : 0.45;
+      for (const note of model.notes) note.goal = (note.hit ? 1 : others) * (focus && note.cluster !== focus ? 0.4 : 1);
+      for (const cluster of model.clusters) {
+        const matched = !state.searching || cluster.notes.some(note => note.hit);
+        cluster.goal = cluster === focus ? 1 : matched ? (focus ? 0.4 : 1) : 0;
+        cluster.glowGoal = cluster === focus ? 1 : 0;
+      }
+      wake();
+    }
+
+    const animated = () => ready && !state.paused && !calm.matches && !state.held;
+    const drifting = () => animated() && !state.selected && !state.hovered && !state.focus;
+
+    function wake() {
+      if (document.hidden) return;
+      clearTimeout(timer);
+      timer = 0;
+      frameId ||= requestAnimationFrame(frame);
+    }
+
+    // Asks for the next frame only as soon as it is needed; with nothing moving there is none.
+    function schedule(quick) {
+      if (frameId) return;
+      if (quick) wake();
+      else if (drifting()) timer = setTimeout(wake, camera.atHome ? DRIFT_HOME_MS : DRIFT_NEAR_MS);
+      else if (animated() && (state.selected || state.typed)) timer = setTimeout(wake, DRIFT_NEAR_MS);
+      else last = 0;
+    }
+
+    function frame(now) {
+      frameId = 0;
+      const passed = last ? Math.min(0.15, (now - last) / 1000) : 1 / 60;
+      const turning = drifting();
+      if (last && wasQuick && pacer.add(now - last)) scene.resize(pacer.level);
+      last = now;
+      const flying = camera.step(passed, { drifting: turning, held: state.held, ready });
+      scene.placeNotes();
+      const fading = scene.fade(passed);
+      const moving = flying || state.held;
+      scene.draw({ moving, drifting: turning, fading, animated: animated(), passed });
+      const naming = names.draw(scene.ctx, { moving, passed, selected: state.selected, focus: state.focus });
+      pointer.placeTip();
+      wasQuick = flying || fading || naming;
+      schedule(wasQuick);
+    }
+
+    function resize() {
+      view.w = Math.max(1, innerWidth);
+      view.h = Math.max(1, innerHeight);
+      view.focal = Math.max(view.w, view.h) * 0.9;
+      view.compact = view.w <= COMPACT;
+      scene.resize(pacer.level);
+      names.measure();
+      camera.refit();
+    }
+
+    function showMotion() {
+      byId("motion").hidden = calm.matches;
+      byId("motion").textContent = state.paused ? t.resume : t.pause;
+    }
+
+    byId("motion").addEventListener("click", () => {
+      state.paused = !state.paused;
+      showMotion();
+      wake();
+    });
+    byId("reset").addEventListener("click", () => {
+      panel.close();
+      camera.goHome();
+    });
+    calm.addEventListener("change", () => {
+      view.calm = calm.matches;
+      if (view.calm) camera.jump();
+      showMotion();
+      camera.refit();
+    });
+    addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", () => {
+      cancelAnimationFrame(frameId);
+      clearTimeout(timer);
+      frameId = timer = last = 0;
+      wake();
+    });
+    addEventListener("keydown", event => {
+      if (!model.notes.length) return;
+      if (event.key === "/" && document.activeElement !== byId("query") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        finder.focus();
+      } else if (event.key === "Escape" && !event.isComposing) {
+        if (state.selected) panel.close();
+        else finder.escape();
+      }
+    });
+    // Any input ends the opening flight.
+    for (const type of ["pointerdown", "wheel", "keydown", "input"]) {
+      addEventListener(type, () => {
+        if (!camera.inIntro) return;
+        camera.jump();
+        wake();
+      }, { capture: true, passive: true });
+    }
+
+    for (const id of ["finder", "edge", "names"]) byId(id).hidden = !model.notes.length;
+    scene.placeNotes();
+    showMotion();
+    resize();
+    camera.jump();
+    if (!view.calm) camera.startIntro();
+    finder.render();
+    const small = Math.min(view.w, view.h) <= COMPACT && Math.max(view.w, view.h) <= 1000;
+    paintInSlices(Brain.disc.paint(model, small), art => {
+      ready = true;
+      scene.setArt(art);
+      wake();
+    });
+  }
+
+  async function start() {
+    showTexts();
+    byId("notice-reload").addEventListener("click", () => location.reload());
+    // A new code typed or pasted into an open tab starts over with it.
+    addEventListener("hashchange", () => location.hash.length > 1 && location.reload());
+    const connection = Brain.connection.create({ fetch: (...args) => fetch(...args), location, history, storage: () => sessionStorage });
+    const { graph, sample, reason } = await connection.connect({ onSlow: () => showNotice(t, "waiting") });
+    showNotice(t, reason || null);
+    if (sample) {
+      byId("sample").hidden = false;
+      return open(await loadSample());
+    }
+    if (reason) return open(null);
+    const reportProblem = problem => showNotice(t, problem, { small: true });
+    if (!Array.isArray(graph?.notes) || !graph.notes.length) showNotice(t, "empty");
+    open(graph, { connection, reportProblem });
+    // An empty page keeps its own notice until there is something worse to say.
+    connection.watch(document, problem => (problem || graph?.notes?.length) && reportProblem(problem));
+  }
+
+  start();
+})(globalThis.Brain ??= {});

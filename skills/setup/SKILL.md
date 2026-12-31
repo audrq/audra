@@ -38,15 +38,30 @@ Ask one step at a time with the app's question tool, or as a short numbered list
 
    If the config has `hosts` but no `hosts.claude` and every switch except `projectCards` is false or missing, those values came from a first setup in another app. Don't use them as defaults. Offer all six as on and send all six answers explicitly. In every other case the saved values are the defaults.
 
-   In any other app, ask only about `projectCards` and recommend it on. There it tells the skills to make a card at the first work in each Git project. The value is shared by all apps. Say that the automatic checks work only in Claude Code and that the skills guide the same steps here.
+   In any other app, ask only about `projectCards` and recommend it on. There it tells the skills to make a card at the first work in each Git project. The value is shared by all apps. Say that the automatic checks work only in Claude Code and that the skills guide the same steps here. The brain question below applies in every app.
+6. **Brain.** Ask whether to turn on the brain. It's off by default and optional, and the user can say no. Explain briefly and honestly:
+   - It reads the project cards, the lessons and any extra Markdown folders the user names. It never reads anything else.
+   - Everything stays on this computer, and building the index uses no model quota.
+   - Text that looks like a password or key is removed before it is stored, but the filter can miss some.
+   - The index lies in the Audra data directory. If that folder is synced or backed up, the index goes along, so say so and tell the user not to share it.
+   - Programs that run as the same user can read the index. On Windows, if `AUDRA_HOME` is set to a folder outside the user profile, warn that other accounts on the computer may be able to read it there too.
+   - Network folders aren't supported, and mapped or synced drives can't be detected reliably.
+
+   If they say yes, ask for extra Markdown folders, which is optional. For each folder ask for an absolute local path, its type (`lesson` or `card`, `lesson` if they don't say) and, if it belongs to one project, that project's ID or name. The folder is read recursively. Skip this question if they have no such folder. Don't add a folder the user didn't name.
+
+   Save it as `"brain": { "enabled": true, "folders": [{ "path": "<absolute path>", "type": "lesson", "project": "<project>" }] }`. `type` and `project` may be left out, and `folders` may be left out when there are none. `brain` accepts only `enabled` and `folders`. A list in `folders` replaces the saved one, so when adding a folder send the saved folders too. To turn the brain off, save `"brain": { "enabled": false }`, which keeps the folders. If the user changes something else, leave `brain` out of the answers so the saved settings stay. If the config already has `brain`, show its state and use it as the default.
+
+   If they turn the brain off, say after saving that the index stays on disk and that a running server may go on for a while. Offer to run `brain.mjs stop` and `brain.mjs delete`, with `node` from the same folder as the setup script. Both work while the brain is off. `delete` removes only the index, and only run it after a yes.
+
+   If they turn it on, tell them how to open it afterwards: `/audra:brain` in Claude Code, or asking for the Audra brain skill by name in other apps.
 
 ## Save
 
 Write the answers to a JSON file in a temporary folder, then run `node "<script>" save --host <claude|codex|agy|cursor|copilot|opencode|other> --input "<answers.json>"`. If the app's sandbox blocks writing to the data directory, ask the user for permission.
 
-The answers may hold `mode`, `advisor`, `tools`, `codePreference`, `removeHosts` and the six switches. Include only what the user answered, since everything else keeps its saved value. `removeHosts` lists other apps, such as `["codex"]`, whose entry and worker table should go. Turn the tool itself off in `tools`. `codePreference` breaks ties between equally suitable tools. Leave it out unless the user states an order. Never store credentials.
+The answers may hold `mode`, `advisor`, `tools`, `codePreference`, `removeHosts`, `brain` and the six switches. Include only what the user answered, since everything else keeps its saved value. `removeHosts` lists other apps, such as `["codex"]`, whose entry and worker table should go. Turn the tool itself off in `tools`. `codePreference` breaks ties between equally suitable tools. Leave it out unless the user states an order. Never store credentials.
 
-The script validates the answers, keeps existing lessons and the other apps' entries unless you remove them, and writes `config.json`. In `subagents` mode it also writes the worker table, `workers-<host>.md`. Exit code 1 with an invalid existing config means nothing was overwritten. Show the user the problem and let them decide. Exit code 2 means the answers need correcting.
+The script validates the answers, keeps existing lessons and the other apps' entries unless you remove them, and writes `config.json`. In `subagents` mode it also writes the worker table, `workers-<host>.md`. Exit code 1 with an invalid existing config means nothing was overwritten. Show the user the problem and let them decide. Exit code 2 means the answers need correcting, for instance a relative or network folder path. A mistake in `brain.folders` isn't saved, so no folder is half added.
 
 A Claude-only setup produces this file:
 

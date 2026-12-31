@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0
+
+- Added the brain: a local memory that shows your project cards, lessons and decisions as a galaxy of linked notes and lets you search them. It is off until you turn it on in setup. Everything stays on your computer, and building the index uses no model quota.
+- Added `/audra:brain` and `scripts/brain.mjs` (`serve`, `search`, `show`, `build`, `status`, `stop`, `delete`). `serve` opens a page from a small local server on `127.0.0.1` that stops by itself when idle.
+- Setup now asks whether to turn on the brain and which extra Markdown folders to read. Text that looks like a password or key is removed before it is stored, but the filter can miss some. Network folders aren't supported, and past chats aren't read yet.
+- Lessons can have an optional `**Tags:**` line. The brain links notes that share a tag.
+- Security fix, also for 0.9.0 and earlier versions with project cards: on Windows, a `git.exe` in a project folder could run in place of the real Git when Audra read the project. Audra now starts Git from a safe folder. Other programs it starts are protected from the same problem.
+- The filter for passwords and keys, which project cards use too, now knows Turkish endings and capitals, short passwords that hold a digit, names such as `DB_PASS`, table cells, passwords with an `@` in an address and more services' tokens.
+- In `search` and `show`, every line from a note starts with `>`, and invisible characters are removed.
+- CI now also runs on Node 18, which `package.json` already promised.
+- Upgrading? Your settings still work and the brain stays off. Run `/audra:setup` again to turn it on.
+
 ## 0.9.0
 
 - Added a project card reminder. With project cards on, a Git project without a card gets a note on the first prompt of a session and every 10th prompt, and Claude is asked to create the card with `/audra:introduce` before other work. It works only in Claude Code.

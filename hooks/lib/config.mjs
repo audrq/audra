@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 export function dataDir(env = process.env) {
   return env.AUDRA_HOME || join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "audra");
@@ -12,6 +12,7 @@ const switches = ["planGate", "requireAgentModel", "lessonsReminder"];
 export const ADVISORS = ["claude", "codex", "agy"];
 export const APPS = [...ADVISORS, "cursor", "copilot", "opencode", "other"];
 export const MODES = ["single", "subagents"];
+export const FOLDER_TYPES = ["lesson", "card"];
 
 const isObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
@@ -42,6 +43,45 @@ export function valid(config) {
   const order = config.codePreference;
   return Array.isArray(order) && new Set(order).size === order.length &&
     order.every(name => name === "claude" || tools.includes(name));
+}
+
+function folderProblem(folder) {
+  if (!isObject(folder)) return "must be an object";
+  const { path, type, project } = folder;
+  if (typeof path !== "string" || !path.trim()) return "needs a path";
+  if (/^[\\/]{2}/.test(path)) return "can't be a network path";
+  // Windows also calls \folder absolute, but its drive depends on the current folder.
+  if (!isAbsolute(path) || (process.platform === "win32" && !/^[a-z]:/i.test(path))) return "needs an absolute path";
+  if (type !== undefined && !FOLDER_TYPES.includes(type)) return `type must be one of: ${FOLDER_TYPES.join(", ")}`;
+  if (project != null && (typeof project !== "string" || !project.trim())) return "project must be a project ID";
+  return null;
+}
+
+/**
+ * Checks the brain settings apart from valid(), so a mistake here can't switch the hooks off.
+ * Always returns { enabled, folders, error }. With an error the brain is off and has no folders.
+ */
+export function brainSettings(config) {
+  const off = error => ({ enabled: false, folders: [], error });
+  const brain = config?.brain;
+  if (brain === undefined) return off(null);
+  if (!isObject(brain)) return off("brain must be an object");
+  if (typeof brain.enabled !== "boolean") return off("brain.enabled must be true or false");
+  const entries = brain.folders ?? [];
+  if (!Array.isArray(entries)) return off("brain.folders must be a list");
+
+  const folders = [];
+  const seen = new Set();
+  for (const [i, entry] of entries.entries()) {
+    const problem = folderProblem(entry);
+    if (problem) return off(`brain.folders[${i}] ${problem}`);
+    const path = resolve(entry.path);
+    const same = process.platform === "win32" ? path.toLowerCase() : path;
+    if (seen.has(same)) return off(`brain.folders[${i}] is listed twice`);
+    seen.add(same);
+    folders.push({ path, type: entry.type ?? "lesson", project: entry.project?.trim() ?? null });
+  }
+  return { enabled: brain.enabled, folders, error: null };
 }
 
 export function loadConfig(dir = dataDir()) {

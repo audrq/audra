@@ -2,7 +2,6 @@
 // Project cards: a short, reusable description of a project that workers read before they change it.
 // Cards live in the Audra data directory. Nothing here writes to the project.
 // Exit codes: 0 done, 1 failed, 2 bad arguments, 5 no card, 6 the project changed during introduction.
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
@@ -12,6 +11,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dataDir } from "../hooks/lib/config.mjs";
+import { runGit } from "./programs.mjs";
+import { hasSecret } from "./secrets.mjs";
 
 export const HEADINGS = [
   "Purpose",
@@ -54,14 +55,9 @@ const COMMANDS = {
 const RULE_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"];
 const STALE_COMMITS = 100;
 const NOTES = new RegExp(`^${NOTES_HEADING}[ \\t]*\\r?$`, "im");
-const SECRETS = [
-  /-----BEGIN[A-Z0-9 ]*PRIVATE[ ]KEY/i,
-  /(?<![a-z0-9])sk-(?:ant-)?[a-z0-9_-]{12,}/i,
-  /(?:gh[pousr]_|github_pat_)[a-z0-9_]{12,}/i,
-  /AKIA[A-Z0-9]{16}|AIza[\w-]{20,}|xox[a-z]-[\w-]{10,}/i,
-  /eyJ[\w-]+\.[\w-]+\.[\w-]+/i,
-  /(?:password|token|secret|api[_-]?key)["']?\s*[:=]\s*["'][^"'\r\n]{8,}["']/i,
-];
+// Windows refuses to replace a file while a reader or virus scanner has it open.
+const BUSY = ["EPERM", "EACCES", "EBUSY"];
+const RETRY_MS = [10, 20, 40, 80, 160];
 
 export class CardError extends Error {
   constructor(message, code = 1) {
@@ -75,21 +71,14 @@ const digest = value => createHash("sha256").update(value).digest("hex");
 
 // Git and project identity
 
-function runGit(cwd, args) {
-  // Without optional locks, status leaves the index alone.
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
-  delete env.GIT_DIR;
-  delete env.GIT_WORK_TREE;
-  delete env.GIT_INDEX_FILE;
-  const result = spawnSync("git", args, {
-    cwd, env, encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024,
-  });
+function tryGit(cwd, args) {
+  const result = runGit(cwd, args);
   if (result.error) throw new CardError(`Couldn't run git (${result.error.code ?? result.error.message}).`);
   return result;
 }
 
 function git(cwd, args, accepted = [0]) {
-  const result = runGit(cwd, args);
+  const result = tryGit(cwd, args);
   if (!accepted.includes(result.status)) {
     throw new CardError(`git ${args[0]} failed: ${result.stderr.trim().slice(0, 300)}`);
   }
@@ -125,7 +114,7 @@ const fileName = name => name
 /** Null outside a Git work tree. */
 export function findProject(cwd) {
   if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return null;
-  const result = runGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
+  const result = tryGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
   if (result.status !== 0) {
     if (/not a git repository|must be run in a work tree/i.test(result.stderr)) return null;
     throw new CardError("Couldn't read the Git repository: " + result.stderr.trim().slice(0, 300));
@@ -151,6 +140,16 @@ function requireProject(cwd) {
 
 export const cardPath = project => resolve(dataDir(), "projects", project.id + ".md");
 
+/** Splits a card into its header fields and the text below. Null when there is no header. */
+export function parseCard(text) {
+  const content = text.replace(/^\uFEFF/, "");
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(content);
+  if (!match) return null;
+  const head = Object.fromEntries(match[1].split(/\r?\n/)
+    .map(line => /^([^:]+):\s*(.*)$/.exec(line)).filter(Boolean).map(([, key, value]) => [key, value]));
+  return { head, body: content.slice(match[0].length).trim() };
+}
+
 /** Null when the project has no card. */
 function readCard(project) {
   const file = cardPath(project);
@@ -161,11 +160,9 @@ function readCard(project) {
     if (error.code === "ENOENT") return null;
     throw new CardError(`Couldn't read the card (${error.code}): ${file}`);
   }
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
-  if (!match) throw new CardError("The card has no header: " + file);
-  const head = Object.fromEntries(match[1].split(/\r?\n/)
-    .map(line => /^([^:]+):\s*(.*)$/.exec(line)).filter(Boolean).map(([, key, value]) => [key, value]));
-  return { file, text, head, body: text.slice(match[0].length).trim() };
+  const card = parseCard(text);
+  if (!card) throw new CardError("The card has no header: " + file);
+  return { file, text, ...card };
 }
 
 function requireCard(project) {
@@ -174,19 +171,33 @@ function requireCard(project) {
   return card;
 }
 
-export function writeAtomic(file, text) {
+function renameWithRetry(from, to, rename) {
+  for (const delay of [...RETRY_MS, null]) {
+    try {
+      return rename(from, to);
+    } catch (error) {
+      if (delay === null || !BUSY.includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+    }
+  }
+}
+
+/** Replaces the file in one step. The mode applies to the file, not to folders created for it. */
+export function writeAtomic(file, text, { mode, rename = renameSync } = {}) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(temp, text);
-    renameSync(temp, file);
+    // A leftover from a crash would keep its own mode.
+    rmSync(temp, { force: true });
+    writeFileSync(temp, text, { mode });
+    renameWithRetry(temp, file, rename);
   } finally {
     rmSync(temp, { force: true });
   }
 }
 
 function rejectSecrets(text) {
-  const line = text.split("\n").findIndex(row => SECRETS.some(pattern => pattern.test(row)));
+  const line = text.split("\n").findIndex(hasSecret);
   if (line >= 0) throw new CardError(`Line ${line + 1} looks like it holds a secret. Nothing was saved.`);
 }
 
@@ -202,9 +213,9 @@ function rulesDigest(root) {
 function staleReasons(project, card) {
   const reasons = [];
   const { commit, rules } = card.head;
-  const hasHead = runGit(project.root, ["rev-parse", "--verify", "-q", "HEAD"]).status === 0;
+  const hasHead = tryGit(project.root, ["rev-parse", "--verify", "-q", "HEAD"]).status === 0;
   const range = /^[0-9a-f]{7,64}$/.test(commit ?? "") ? commit + "..HEAD" : commit === "" && "HEAD";
-  const count = range && hasHead ? runGit(project.root, ["rev-list", "--count", range]) : null;
+  const count = range && hasHead ? tryGit(project.root, ["rev-list", "--count", range]) : null;
   if (hasHead && count?.status !== 0) reasons.push("the card's commit is missing");
   else if (Number(count?.stdout) > STALE_COMMITS) reasons.push(Number(count.stdout) + " commits since the card");
   if (rules !== rulesDigest(project.root)) reasons.push("CLAUDE.md, AGENTS.md or GEMINI.md changed");

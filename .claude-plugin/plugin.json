@@ -1,14 +1,14 @@
 {
   "name": "audra",
   "displayName": "Audra",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Plan work in coding agents, choose a model for each task, and learn from repeated failures.",
   "author": {
     "name": "Furky",
     "url": "https://github.com/audrq"
   },
-  "homepage": "https://github.com/audrq/audra",
-  "repository": "https://github.com/audrq/audra",
+  "homepage": "https://github.com/audrq/audra-skills",
+  "repository": "https://github.com/audrq/audra-skills",
   "license": "MIT",
   "keywords": [
     "planning",
