@@ -36,7 +36,7 @@ The approved look (one large galaxy) stays. No dependencies, no network, no tele
 - [x] **Core.** `scripts/brain.mjs`, `scripts/brain/*`, `hooks/lib/config.mjs`, new `hooks/brain-grow.mjs`, `skills/brain/SKILL.md`, tests, the brain parts of both READMEs.
 - [x] **Page.** `brain/*`, its tests, sample data.
 - [x] **Setup in chat.** `skills/setup/SKILL.md`, `scripts/setup.mjs`, new `hooks/setup-start.mjs`, tests, the setup parts of both READMEs.
-- [ ] Merge, `hooks.json`, changelog, version, security review by another model, a try in the real app, release.
+- [x] Merge, `hooks.json`, changelog, version, security review by another model, a try in the real app, release.
 
 ## Out of scope
 
