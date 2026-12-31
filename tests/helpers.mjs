@@ -34,7 +34,7 @@ export function fixture(t) {
     fs.writeFileSync(path.join(home, "config.json"), raw);
   }
 
-  function invoke(script, event) {
+  function invokeRaw(script, event) {
     const input = typeof event === "string" ? event : JSON.stringify(event);
     const result = spawnSync(process.execPath, [path.join(root, "hooks", script + ".mjs")], {
       cwd: dir, env, input, encoding: "utf8", timeout: 10000,
@@ -43,9 +43,14 @@ export function fixture(t) {
     assert.equal(result.stderr, "");
     if (result.stdout === "") return;
     assert.match(result.stdout, /^\{[^\r\n]+\}\r?\n$/);
-    const output = JSON.parse(result.stdout);
+    return JSON.parse(result.stdout);
+  }
+
+  function invoke(script, event) {
+    const output = invokeRaw(script, event);
+    if (!output) return;
     assert.deepEqual(Object.keys(output), ["hookSpecificOutput"]);
     return output.hookSpecificOutput;
   }
-  return { dir, home, state, env, configure, invoke };
+  return { dir, home, state, env, configure, invoke, invokeRaw };
 }

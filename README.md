@@ -89,7 +89,7 @@ Setup checks CLI versions and, on Windows, Developer Mode. Then it asks one step
 2. **Way of working.** With `single`, the session does all the work itself. With `subagents`, work goes to subagents and your other tools.
 3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
 4. **Advisor.** Claude, Codex, Gemini or the app's own main session. The advisor reviews the plan and does the final check.
-5. **Checks.** Claude Code only. The six checks below.
+5. **Checks.** The six checks below in Claude Code. The other apps ask only about project cards.
 
 In `subagents` mode, setup also writes a worker table that shows which of your tools suits each kind of work. In the newer apps it also lists the app's own subagents, with models read from the app. Each app keeps its own way of working and advisor. The tool list, project cards and lessons are shared. Setup leaves `CLAUDE.md` and `settings.json` alone. Run it again to change any choice.
 
@@ -106,6 +106,8 @@ Outside Claude Code, ask for these skills by name.
 
 The planning skill also names things so you can tell them apart. Tasks show their model and effort, a background command that uses no model is named by what it does, and the session gets a title when the app can set one. Otherwise Audra suggests one at the end. It never replaces a title you chose.
 
+With project cards on, setup introduces the current Git project right away if it has no card.
+
 All six hook checks are optional and stay silent until there's a valid configuration. They work only in Claude Code. In the other apps the skills guide the same steps, but nothing blocks a call.
 
 | Check | When it acts |
@@ -114,7 +116,7 @@ All six hook checks are optional and stay silent until there's a valid configura
 | Agent model | Requires an explicit model, blocks forks, and blocks Sonnet and Haiku above medium effort. Both agent checks exempt web-fetch and claude-code-guide. |
 | Lessons reminder | Suggests a lookup after two failures with the same program or similar error, or four runs of the same shell command, within 30 minutes. |
 | Title reminder | Asks Claude to name the session and check the title every 25 prompts once it detects a rename. Tells Claude to leave titles you chose alone. |
-| Project cards | In a Git project, blocks writing agents and Codex, Antigravity, Command Code or `claude -p` calls until the project has a card and the task includes it. Read-only agents and Codex read-only, review and resume runs pass. The other CLIs need the card even for a review. |
+| Project cards | In a Git project without a card, shows you a note and asks Claude to create the card before other work, on the first prompt of a session and every 10th prompt. In a Git project, blocks writing agents and Codex, Antigravity, Command Code or `claude -p` calls until the project has a card and the task includes it. Read-only agents and Codex read-only, review and resume runs pass. The other CLIs need the card even for a review. |
 | Quota check | Blocks delegation to agents or supported CLIs until `scripts/quota.mjs` has run on its own in the last 30 minutes. Exempts `web-fetch`, `claude-code-guide` and `statusline-setup`. |
 
 The title reminder works only in Claude apps where the transcript mentions `set_session_title`. If you're upgrading from 0.1.0, run `/audra:setup` again to enable it. The same applies to project cards when upgrading from 0.2 and to quota check when upgrading from 0.3. Settings from 0.5 keep working. Run setup again for the way of working and the advisor.
@@ -131,7 +133,7 @@ Cards stay on your computer. Audra never writes them into your project. A card a
 
 Audra keeps `config.json`, `workers-*.md`, `lessons/*.md` and `projects/*.md` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both.
 
-Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. It never saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
+Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. The card reminder stores a prompt count under a hash of the session and project IDs. Neither saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
 
 Audra has no telemetry. Its hooks run locally. External CLIs send your code, prompts and uploaded files to their providers. Keep secrets and personal details out of lessons and cards.
 

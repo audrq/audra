@@ -39,7 +39,7 @@ test("the package, plugin and marketplace describe the same release", () => {
 
 test("each event runs exactly the intended Node hook", () => {
   const expected = {
-    UserPromptSubmit: ["", "title-reminder"],
+    UserPromptSubmit: ["", "title-reminder", "card-reminder"],
     PreToolUse: ["Agent|Bash|PowerShell", "plan-gate", "card-gate", "quota-gate"],
     PostToolUseFailure: ["", "lessons-reminder"],
     PostToolUse: ["Bash|PowerShell", "lessons-reminder"],
@@ -64,7 +64,7 @@ test("manifest commands run from a clean directory with spaces before and after 
   function run(event, tool_name, error, hook = 0) {
     const { command, args } = hooks[event][0].hooks[hook];
     const input = JSON.stringify({
-      hook_event_name: event, session_id: "clean", cwd: dir, tool_name, tool_input: { command: "git status" }, error,
+      hook_event_name: event, session_id: "clean", cwd: dir, prompt: "x", tool_name, tool_input: { command: "git status" }, error,
     });
     const output = execFileSync(command, args.map(arg => arg.replace("${CLAUDE_PLUGIN_ROOT}", plugin)), {
       cwd: dir, env, input, encoding: "utf8", timeout: 10000,
@@ -76,6 +76,7 @@ test("manifest commands run from a clean directory with spaces before and after 
   assert.equal(run("PreToolUse", "Agent", undefined, 2), "");
   assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
   assert.equal(run("PostToolUse", "Bash"), "");
+  assert.equal(run("UserPromptSubmit", undefined, undefined, 1), "");
   assert.ok(!fs.existsSync(env.AUDRA_STATE));
 
   const example = read("skills/setup/SKILL.md").match(/`{3}json\r?\n([^\x60]+)`{3}/)[1];
@@ -86,6 +87,7 @@ test("manifest commands run from a clean directory with spaces before and after 
   execFileSync("git", ["init", "-q"], { cwd: dir });
   assert.match(run("PreToolUse", "Agent", undefined, 1).permissionDecisionReason, /audra:introduce/);
   assert.match(run("PreToolUse", "Agent", undefined, 2).permissionDecisionReason, /quota\.mjs"/);
+  assert.match(run("UserPromptSubmit", undefined, undefined, 1).additionalContext, /audra:introduce/);
   assert.equal(run("PostToolUseFailure", "Read", "missing"), "");
   assert.match(run("PostToolUseFailure", "Read", "missing").additionalContext, /audra:lessons/);
 });

@@ -89,7 +89,7 @@ Audra önce araçların sürümlerini, Windows'ta ayrıca Geliştirici Modu'nu k
 2. **Çalışma biçimi.** `single` seçeneğinde bütün işi oturumun kendisi yapar. `subagents` seçeneğinde iş, alt ajanlara ve diğer araçlarınıza dağıtılır.
 3. **Üyelikler.** Claude, Codex, Antigravity (Gemini) ve Command Code'dan hangilerine üyeliğiniz olduğu. Claude Code, Codex veya Antigravity'de kurulum yapıyorsanız o araç her zaman açıktır. Diğer uygulamalar üyelik sayılmaz.
 4. **Danışman.** Claude, Codex, Gemini veya uygulamanın kendi ana oturumu. Danışman planı inceler ve son kontrolü yapar.
-5. **Kontroller.** Yalnızca Claude Code'da sorulur. Aşağıdaki altı kontrolü kapsar.
+5. **Kontroller.** Claude Code'da aşağıdaki altı kontrol sorulur. Diğer uygulamalarda yalnızca proje kartları sorulur.
 
 `subagents` seçeneğinde, hangi işe hangi aracınızın uygun olduğunu gösteren bir çalışan tablosu da oluşturulur. Yeni eklenen uygulamalarda tabloda uygulamanın kendi alt ajanları da yer alır; modelleri uygulamadan okunur. Çalışma biçimi ve danışman her uygulama için ayrı tutulur. Araç listesi, proje kartları ve dersler ortaktır. Audra `CLAUDE.md` ve `settings.json` dosyalarınıza dokunmaz. Seçimlerinizi değiştirmek için kurulumu yeniden çalıştırmanız yeterli.
 
@@ -106,6 +106,8 @@ Claude Code dışında bu becerileri adlarıyla isteyin.
 
 Plan becerisi, işleri birbirinden ayırabilmeniz için adlandırmaya da dikkat eder. Görevlerde model ve efor görünür, model kullanmayan arka plan komutu yaptığı işle adlandırılır, uygulama izin veriyorsa oturuma başlık verilir. İzin vermiyorsa sonda bir başlık önerilir. Sizin seçtiğiniz başlık değiştirilmez.
 
+Proje kartları açıksa ve bulunduğunuz Git projesinin henüz kartı yoksa, kurulumun sonunda kart hemen oluşturulur.
+
 Altı otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez. Bu kontroller yalnızca Claude Code'da çalışır. Diğer uygulamalarda aynı adımları beceriler hatırlatır, ancak hiçbir çağrı engellenmez.
 
 | Kontrol | Ne zaman devreye girer? |
@@ -114,7 +116,7 @@ Altı otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir ya
 | Model seçimi | Alt ajan için açıkça model seçilmesini ister, `fork` çağrılarını ve Sonnet ile Haiku'nun medium üstü eforla çalışmasını engeller. İlk iki kontrol `web-fetch` ve `claude-code-guide` için geçerli değildir. |
 | Ders hatırlatıcısı | 30 dakika içinde aynı program iki kez hata verirse, benzer bir hata tekrarlanırsa veya aynı terminal komutu dört kez çalışırsa deftere bakmayı önerir. |
 | Başlık hatırlatıcısı | Claude'a sohbete başlık vermesini hatırlatır. Başlığı fark ettikten sonra her 25 mesajda bir hâlâ uygun olup olmadığını sorar. Sizin seçtiğiniz başlığa dokunmamasını ister. |
-| Proje kartı | Git projesinde, kart oluşturulup göreve eklenene kadar dosya değiştirebilen alt ajanları ve Codex, Antigravity, Command Code veya `claude -p` çağrılarını engeller. Salt okunur ajanlar ile Codex'in salt okunur, inceleme ve sürdürme çalışmaları geçer. Diğer araçlar inceleme için de kart ister. |
+| Proje kartı | Git projesinin kartı yoksa oturumun ilk mesajında ve her 10. mesajda size bir not gösterir, Claude'dan da başka işe geçmeden kartı oluşturmasını ister. Ayrıca Git projesinde, kart oluşturulup göreve eklenene kadar dosya değiştirebilen alt ajanları ve Codex, Antigravity, Command Code veya `claude -p` çağrılarını engeller. Salt okunur ajanlar ile Codex'in salt okunur, inceleme ve sürdürme çalışmaları geçer. Diğer araçlar inceleme için de kart ister. |
 | Kota kontrolü | Son 30 dakika içinde `scripts/quota.mjs` ayrı olarak çalıştırılmadıysa alt ajanlara veya desteklenen araçlara iş devretmeyi engeller. `web-fetch`, `claude-code-guide` ve `statusline-setup` kapsam dışıdır. |
 
 Başlık hatırlatıcısı yalnızca sohbet kaydında `set_session_title` geçen Claude uygulamalarında çalışır. 0.1.0 sürümünden geçiyorsanız hatırlatıcıyı açmak için `/audra:setup` komutunu yeniden çalıştırın. 0.2 sürümünden geçerken proje kartları, 0.3 sürümünden geçerken de kota kontrolü için aynısı geçerlidir. 0.5 sürümündeki ayarlarınız çalışmaya devam eder. Çalışma biçimini ve danışmanı seçmek için kurulumu yeniden çalıştırın.
@@ -131,7 +133,7 @@ Kartlar yalnızca sizin bilgisayarınızda durur. Audra onları projenize yazmaz
 
 Ayarlar (`config.json`), çalışan tabloları (`workers-*.md`), dersler (`lessons/*.md`) ve kartlar (`projects/*.md`) hangi uygulamayı kullanırsanız kullanın varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz.
 
-Hatırlatıcılar ve kota kontrolü sistemin geçici dizinindeki `audra/` klasörünü kullanır. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz. Ders hatırlatıcısı zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Başlık hatırlatıcısı yalnızca mesaj sayılarını ve oturum ile başlık değiştirme çağrılarının kimliklerine ait özet değerlerini saklar. Mesaj metnini kaydetmez. Kota kontrolü özetlenmiş oturum kimliği başına yalnızca bir zaman damgası tutar; `scripts/quota.mjs` çıktısına hesap bilgisi veya oturum içeriği yazmaz.
+Hatırlatıcılar ve kota kontrolü sistemin geçici dizinindeki `audra/` klasörünü kullanır. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz. Ders hatırlatıcısı zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Başlık hatırlatıcısı yalnızca mesaj sayılarını ve oturum ile başlık değiştirme çağrılarının kimliklerine ait özet değerlerini saklar. Kart hatırlatıcısı, oturum ve proje kimliklerinin özet değeri altında yalnızca mesaj sayısını tutar. İkisi de mesaj metnini kaydetmez. Kota kontrolü özetlenmiş oturum kimliği başına yalnızca bir zaman damgası tutar; `scripts/quota.mjs` çıktısına hesap bilgisi veya oturum içeriği yazmaz.
 
 Audra kullanım verisi toplamaz. Kontroller bilgisayarınızda çalışır. Harici araçlar kodunuzu, isteklerinizi ve yüklediğiniz dosyaları kendi sağlayıcılarına gönderir. Derslere ve kartlara parola, anahtar veya kişisel bilgi yazmayın.
 

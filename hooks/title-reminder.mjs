@@ -3,11 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { runHook } from "./lib/run.mjs";
+import { AUTOMATED_PROMPT, runHook } from "./lib/run.mjs";
 
 const stateDir = process.env.AUDRA_STATE || path.join(os.tmpdir(), "audra");
 const hash = value => createHash("sha256").update(value).digest("hex").slice(0, 24);
-const automated = /^\s*(?:\[SYSTEM NOTIFICATION|<(?:task-notification|ci-monitor-event|side-sessions-event|scheduled-task|system-reminder))/;
 const caveats = " Leave a title the user chose alone. Don't mention this reminder.";
 const unnamed = "Claude hasn't chosen a title for this session yet. An auto-generated or scheduled-task title doesn't count. " +
   "If the topic is clear, call set_session_title with session_id \"self\" and a short descriptive title in the user's language." + caveats;
@@ -63,7 +62,7 @@ function load(file) {
 async function run(input, config) {
   if (!config.titleReminder || input.hook_event_name !== "UserPromptSubmit" || "agent_id" in input) return;
   const { session_id: id, prompt, transcript_path: transcript } = input;
-  if (typeof id !== "string" || !id.trim() || typeof prompt !== "string" || !prompt.trim() || automated.test(prompt)) return;
+  if (typeof id !== "string" || !id.trim() || typeof prompt !== "string" || !prompt.trim() || AUTOMATED_PROMPT.test(prompt)) return;
 
   fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   cleanup();

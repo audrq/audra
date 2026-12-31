@@ -33,12 +33,12 @@ Ask one step at a time with the app's question tool, or as a short numbered list
    - `requireAgentModel`: require an explicit model, block forks, and cap Sonnet and Haiku at medium effort.
    - `lessonsReminder`: suggest checking lessons after repeated failures or commands.
    - `titleReminder`: remind Claude to name the session in apps that support `set_session_title`.
-   - `projectCards`: require a project card before delegating work that writes to a Git project.
+   - `projectCards`: have a project card made at the first work in a Git project, and require it before delegating work that writes there.
    - `quotaCheck`: require checking remaining capacity before delegating.
 
-   If the config has `hosts` but no `hosts.claude` and every switch is false or missing, those values came from a first setup in another app. Don't use them as defaults. Offer all six as on and send all six answers explicitly. In every other case the saved values are the defaults.
+   If the config has `hosts` but no `hosts.claude` and every switch except `projectCards` is false or missing, those values came from a first setup in another app. Don't use them as defaults. Offer all six as on and send all six answers explicitly. In every other case the saved values are the defaults.
 
-   In any other app, don't ask. Say that these automatic checks work only in Claude Code and that the skills guide the same steps here.
+   In any other app, ask only about `projectCards` and recommend it on. There it tells the skills to make a card at the first work in each Git project. The value is shared by all apps. Say that the automatic checks work only in Claude Code and that the skills guide the same steps here.
 
 ## Save
 
@@ -64,5 +64,7 @@ A Claude-only setup produces this file:
   "quotaCheck": true
 }
 ```
+
+If `projectCards` is on, check the current folder with `project-card.mjs status --cwd "<folder>"`, run with `node` from the same folder as the setup script. If it's a Git project without a card, run [introduce](../introduce/SKILL.md) right away, unless the user has said not to. Tell the user how to do the same in other projects: `/audra:introduce` in Claude Code, or asking for the Audra introduce skill by name in other apps.
 
 Show the saved choices, the config path and, in `subagents` mode, the worker table. Say that running setup again changes any choice: `/audra:setup` in Claude Code, or asking for the Audra setup skill by name in other apps.

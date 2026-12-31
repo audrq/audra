@@ -160,8 +160,10 @@ export function mergeAnswers(existing, host, answers) {
   };
   // Only an app that is also a tool is a membership. The others add no key to tools.
   Object.assign(config.tools, answers.tools, ADVISORS.includes(host) ? { [host]: true } : {});
-  // A first setup in another app leaves every switch off. That isn't a choice made for Claude Code.
-  if (host === "claude" && existing?.hosts && !existing.hosts.claude && !SWITCHES.some(key => existing[key])) {
+  // A first setup in another app asks only about projectCards and leaves the rest off.
+  // That isn't a choice made for Claude Code.
+  if (host === "claude" && existing?.hosts && !existing.hosts.claude &&
+      !SWITCHES.some(key => key !== "projectCards" && existing[key])) {
     for (const key of SWITCHES) config[key] = true;
   }
   for (const key of SWITCHES) if (key in answers) config[key] = answers[key];

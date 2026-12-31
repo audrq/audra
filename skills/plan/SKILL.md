@@ -10,7 +10,7 @@ Reply in the user's language. **Read `config.json` first.** Look in `AUDRA_HOME`
 Then read `hosts.<current app>`, where the app is `claude`, `codex`, `agy`, `cursor`, `copilot`, `opencode` or `other`:
 
 - **No entry or no config:** in Claude Code, follow this skill as written. In any other app, work in the session as in `single` and suggest running setup once.
-- **`single`:** do all the work in this session. Skip choosing workers, the quota check and the project card. The [advisor](#ask-the-advisor) step still applies when the advisor is another tool.
+- **`single`:** do all the work in this session. Skip choosing workers and the quota check. A missing [project card](#attach-the-project-card) is still made, by reading the project in this session. The [advisor](#ask-the-advisor) step still applies when the advisor is another tool.
 - **`subagents`:** delegate with the app's own subagents or the enabled external CLIs. In Claude Code use Agent. In Codex use `spawn_agent` with an explicit model and reasoning effort. In any other app use its own subagents, with models read from that app; if it has none, do that work in the session. Cursor takes an effort with the model ID, as `<model>[effort=<level>]`. OpenCode agents take `provider/model#variant`.
 
 Use only tools the user enabled in `tools`. A missing `tools.claude` means Claude is on. In `cursor`, `copilot`, `opencode` and `other`, the app's own subagents can be used even though they are not in `tools`, and their quota counts as unknown. Choose the enabled tool best suited to the job; between equally suitable tools, prefer the one with more remaining quota, and use `codePreference` only to break ties. For other tasks, consider the external column only if a listed tool is enabled and suitable. Otherwise use the Claude column. If no available tool can do the work, say what is missing.
@@ -121,7 +121,9 @@ Once the topic is clear, name the session if the app has a tool for it. Check on
 
 ## Attach the project card
 
-If `projectCards` is `true`, or the app isn't Claude Code and is in `subagents` mode, and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and Codex read-only, review and resume runs don't need a card. Antigravity, Command Code and `claude -p` calls need the card even for a read-only review.
+When `projectCards` is `true` and the Git project has no card, run [introduce](../introduce/SKILL.md) at the first task there, before other work, even if nothing will be delegated. Don't ask first, since it only reads the project. Skip it if the user has said not to. In `single` mode, read the project in this session.
+
+If `projectCards` is `true` and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and Codex read-only, review and resume runs don't need a card. Antigravity, Command Code and `claude -p` calls need the card even for a read-only review.
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/project-card.mjs" status --cwd "<project>"`. If that path doesn't resolve, the script is at `../../scripts/project-card.mjs` relative to this skill's folder.
 2. If the card is `missing` or `stale`, run [introduce](../introduce/SKILL.md) first.

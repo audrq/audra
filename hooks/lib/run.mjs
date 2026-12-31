@@ -7,6 +7,9 @@ export const OTHER_APP_VARS = [
   "PLUGIN_ROOT", "CURSOR_PLUGIN_ROOT", "CURSOR_VERSION", "GROK_PLUGIN_ROOT", "GROK_HOOK_EVENT", "COPILOT_PLUGIN_DATA",
 ];
 
+export const AUTOMATED_PROMPT =
+  /^\s*(?:\[SYSTEM NOTIFICATION|<(?:task-notification|ci-monitor-event|side-sessions-event|scheduled-task|system-reminder))/;
+
 // Hooks only give advice or deny a specific action. Any error leaves Claude alone.
 export async function runHook(url, handler) {
   try {
@@ -22,7 +25,10 @@ export async function runHook(url, handler) {
     const config = loadConfig();
     if (!config) return;
     const output = await handler(input, config);
-    if (output) console.log(JSON.stringify({ hookSpecificOutput: output }));
+    if (!output) return;
+    // Claude Code reads systemMessage, the note shown to the user, at the top level.
+    const { systemMessage, ...hookSpecificOutput } = output;
+    console.log(JSON.stringify({ systemMessage, hookSpecificOutput }));
   } catch {
     // Malformed events, unreadable transcripts and unavailable state are safe to skip.
   }

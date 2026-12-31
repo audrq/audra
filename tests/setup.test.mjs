@@ -223,6 +223,14 @@ test("removeHosts drops other apps and their tables so a membership can end", t 
   assert.deepEqual(loadConfig(home), config);
 });
 
+test("project cards chosen in another app don't turn Claude Code's other switches off", () => {
+  const other = mergeAnswers(null, "cursor", { mode: "single", projectCards: true });
+  const claude = mergeAnswers(other, "claude", { mode: "single" });
+  for (const key of ["planGate", "requireAgentModel", "lessonsReminder", "titleReminder", "projectCards", "quotaCheck"]) {
+    assert.equal(claude[key], true, key);
+  }
+});
+
 test("Claude Code doesn't inherit switches written for another app", () => {
   const keys = ["planGate", "requireAgentModel", "lessonsReminder", "titleReminder", "projectCards", "quotaCheck"];
   const states = config => keys.map(key => config[key]);

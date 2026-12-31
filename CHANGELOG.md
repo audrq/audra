@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Added a project card reminder. With project cards on, a Git project without a card gets a note on the first prompt of a session and every 10th prompt, and Claude is asked to create the card with `/audra:introduce` before other work. It works only in Claude Code.
+- Setup now recommends project cards, asks about them in the other apps too and introduces the current project right away when they're on.
+- The planning skill now creates a missing card at the first task in a project, also in `single` mode and when nothing is delegated.
+- The other apps now follow the project cards setting too, also in `subagents` mode. If you set up one of them earlier, run setup again to turn cards on.
+
 ## 0.8.0
 
 - The planning skill now plans a design first for work with a visible result: it sizes the job, designs it as a whole, shows you options and waits for your approval before writing the plan. It skips this for small fixes with no design choice, or when you told it to proceed.
