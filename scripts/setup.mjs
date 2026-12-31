@@ -337,8 +337,12 @@ async function main() {
   }
   if (args.command === "save") {
     const { config, file, workers } = save({ host: args.host, answers: readAnswers(args.input) });
-    if (!workers) return `Config: ${file}`;
-    return `Config: ${file}\nWorker table: ${workers}\n\n${workerTable(config, args.host).trimEnd()}`;
+    const brain = brainSettings(config);
+    const onOff = value => (value ? "on" : "off");
+    const saved = `Config: ${file}` + (brain.enabled
+      ? `\nMemory notes: ${onOff(brain.memories)}\nGrows with each project: ${onOff(brain.grow)}` : "");
+    if (!workers) return saved;
+    return `${saved}\nWorker table: ${workers}\n\n${workerTable(config, args.host).trimEnd()}`;
   }
   const config = loadConfig();
   if (!config) throw new SetupError("No valid config. Run Audra setup first.");

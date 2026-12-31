@@ -80,7 +80,7 @@ Add its skill folder to the `skills` array in `opencode.json`, then type "Set up
 
 ## Setup
 
-In Claude Code, setup starts by itself at your first message. In other apps, type "Set up Audra". It looks at your app and installed tools, then asks one plain question at a time with a recommendation, and skips what doesn't apply. Say "not now" and it stops offering; write "Set up Audra" when you're ready. Without an answer it asks in three sessions at most.
+In Claude Code, setup starts by itself at your first message. In other apps, type "Set up Audra". It looks at your app and installed tools, then asks one plain question at a time with a recommendation, and skips what doesn't apply. Say "not now" and it stops offering; write "Set up Audra" when you're ready. Without an answer it asks in three sessions at most. It doesn't ask in non-interactive runs.
 
 1. **Way of working.** With `single`, the session does all the work itself. With `subagents`, work goes to subagents and your other tools.
 2. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
@@ -137,7 +137,7 @@ The brain is a local memory you can see and search. It turns your project cards,
 
 **Open it.** Run `/audra:brain` in Claude Code, or ask for the Audra brain skill by name in other apps. It builds the index, starts a small local server and opens the page in your browser. From a terminal, run `node scripts/brain.mjs serve` in the plugin folder. If no page appears, run it with `--no-open` and open the address it prints. That address works once and only for a short time. The commands are `serve`, `live`, `search`, `show`, `join`, `build`, `status`, `stop` and `delete`. Run `node scripts/brain.mjs --help` to see them.
 
-**What it reads.** Cards in `projects/` and lessons in `lessons/` in the Audra data directory, plus the folders you named. With `memories` on, it also reads the notes Claude Code keeps about each joined project in its memory folder. While it's off, that folder is never read. Only Markdown files are read. Notes are split into one point per lesson, decision or card section. Links come from project names, explicit references and shared tags. Add a `**Tags:**` line to a lesson to link it to others. Every result shows its source and date and newer notes rank first when matches are equal.
+**What it reads.** Cards in `projects/` and lessons in `lessons/` in the Audra data directory, plus the folders you named. With `memories` on, it also reads the notes Claude Code keeps about each joined project in its memory folder. While it's off, that folder is never read and memory notes already in the index aren't shown. Only Markdown files are read. Notes are split into one point per lesson, decision or card section. Links come from project names, explicit references and shared tags. Add a `**Tags:**` line to a lesson to link it to others. Every result shows its source and date and newer notes rank first when matches are equal.
 
 **Privacy.**
 
@@ -160,7 +160,7 @@ The brain is a local memory you can see and search. It turns your project cards,
 
 ## Data and privacy
 
-Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both. Until setup is done, `setup-state.json` holds whether you chose "not now" and hashes of the sessions where setup was offered.
+Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both. The hooks ignore a relative `AUDRA_HOME`, and setup and the brain don't start by themselves if it lies inside the open project, unless it's also inside your Claude folder. Until setup is done, `setup-state.json` holds whether you chose "not now" and hashes of the sessions where setup was offered.
 
 Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. The card reminder stores a prompt count under a hash of the session and project IDs. Neither saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
 

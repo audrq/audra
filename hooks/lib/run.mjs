@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.mjs";
 
@@ -22,6 +23,8 @@ export async function runHook(url, handler, { withoutConfig = false } = {}) {
     if (OTHER_APP_VARS.some(name => process.env[name])) return;
     const input = JSON.parse(raw.replace(/^\uFEFF/, ""));
     if (!input || typeof input !== "object" || input.agent_id) return;
+    // A relative AUDRA_HOME would be read from whatever folder is open.
+    if (process.env.AUDRA_HOME && !isAbsolute(process.env.AUDRA_HOME)) return;
     const config = loadConfig();
     if (!config && !withoutConfig) return;
     const output = await handler(input, config);

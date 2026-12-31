@@ -300,6 +300,19 @@ test("the command line saves, prints the table and never overwrites a broken con
   }
 });
 
+test("saving says what a brain that is on reads and how it grows", t => {
+  const { dir, env } = fixture(t);
+  const input = path.join(dir, "answers.json");
+  const run = answers => {
+    fs.writeFileSync(input, JSON.stringify(answers));
+    return spawnSync(process.execPath, [script, "save", "--host", "claude", "--input", input],
+      { env, encoding: "utf8" }).stdout;
+  };
+  assert.doesNotMatch(run({ mode: "single" }), /Memory notes|Grows with/);
+  assert.match(run({ brain: { enabled: true, grow: true } }), /^Memory notes: off\nGrows with each project: on$/m);
+  assert.match(run({ brain: { memories: true, grow: false } }), /^Memory notes: on\nGrows with each project: off$/m);
+});
+
 test("worker tables name only enabled tools and respect the effort cap", () => {
   const skill = read(path.join(root, "skills/plan/SKILL.md")).replace(/\r\n/g, "\n");
   const work = skill.match(/\| Work \|.+\n\|[-|]+\n((?:\|.+\n)+)/)[1].trim().split("\n").map(row => row.split("|")[1].trim());

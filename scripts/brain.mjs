@@ -109,6 +109,25 @@ const details = ({ type, project, date, source, tags }) =>
 
 // Index
 
+/** Memory notes stay in the index until the next build, so reading leaves them out while memories are off. */
+function readable(store, memories) {
+  if (memories) return store;
+  const allowed = note => note?.type !== "memory";
+  return {
+    // Another revision, so that the server doesn't answer with a graph it built with the memories.
+    get revision() { return store.revision + "-without-memories"; },
+    get warnings() { return store.warnings; },
+    projects: () => store.projects(),
+    async *notes() {
+      for await (const note of store.notes()) if (allowed(note)) yield note;
+    },
+    async note(id) {
+      const note = await store.note(id);
+      return allowed(note) ? note : null;
+    },
+  };
+}
+
 /** Expects the caller to hold the lock. */
 async function updateIndex({ dir, folders, grow, memories, full = false }) {
   const list = grow || memories ? await loadJoined(indexDir(dir)) : { projects: [], warnings: [] };
@@ -182,7 +201,9 @@ function projectId(store, wanted) {
 }
 
 async function runSearch(context, { query, project, type, limit, json }) {
-  const { store, warnings } = await freshStore(context);
+  const fresh = await freshStore(context);
+  const store = readable(fresh.store, context.memories);
+  const { warnings } = fresh;
   const found = await search(store, query, { project: projectId(store, project), type, limit });
   const results = found.results.slice(0, MAX_FOUND).map(({ id }) => id);
   const told = tellServer(context, { kind: "search", query: eventQuery(query), results, total: found.total });
@@ -204,7 +225,7 @@ function printFound(context, { found, warnings, json }) {
 }
 
 async function runShow(context, { id }) {
-  const store = await openStore(indexDir(context.dir));
+  const store = readable(await openStore(indexDir(context.dir)), context.memories);
   const note = await store.note(id);
   printWarnings(context, store.warnings);
   if (!note) throw new BrainError("No note has that ID.", 5);
@@ -215,9 +236,16 @@ async function runShow(context, { id }) {
 
 /** Adds the Git project of a folder to the brain, with the folder of its Claude Code memories if those are on. */
 async function runJoin(context, { cwd, memory }) {
-  const project = findProject(resolve(cwd));
+  let project;
+  try {
+    project = findProject(resolve(cwd));
+  } catch {
+    // Git's own message holds paths.
+    throw new BrainError("The Git project of that folder couldn't be read, so it can't join the brain.");
+  }
   if (!project) throw new BrainError("That folder isn't in a Git project, so it can't join the brain.", 2);
-  const { id, name } = project;
+  const { id } = project;
+  const name = redact(project.name);
   const given = context.memories && memory ? memory : null;
   const problem = given && folderProblem({ path: given });
   if (problem) throw usageError("--memory " + problem);
@@ -239,7 +267,7 @@ async function runJoin(context, { cwd, memory }) {
   if (!joining) return context.out(`${name} is already part of the brain.`);
   const { added, total } = joining;
   context.out(`${name} is part of the brain. Notes: ${added.length} added, ${total} in total.`);
-  await tellServer(context, { kind: "grow", project: redact(name), added: added.slice(0, MAX_ADDED), total });
+  await tellServer(context, { kind: "grow", project: name, added: added.slice(0, MAX_ADDED), total });
 }
 
 async function runStatus(context) {
@@ -365,12 +393,13 @@ async function stopServer(root) {
 function serverData({ dir }, whenOff) {
   let partial = false;
   let attempt = 0;
-  const open = () => {
-    if (!readSettings(dir).enabled) {
+  const open = async () => {
+    const { enabled, memories } = readSettings(dir);
+    if (!enabled) {
       whenOff();
       throw new BrainError("The brain was turned off.", 5);
     }
-    return openStore(indexDir(dir));
+    return readable(await openStore(indexDir(dir)), memories);
   };
   return {
     async revision() {

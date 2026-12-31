@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { listSources, parseSource } from "../scripts/brain/sources.mjs";
+import { openStore, withLock } from "../scripts/brain/store.mjs";
 import { NOTES_HEADING, findProject } from "../scripts/project-card.mjs";
 import { REDACTED } from "../scripts/secrets.mjs";
 import { fixture } from "./helpers.mjs";
@@ -439,3 +440,43 @@ for (const part of ["#", "# ", "## a\n", "\x60", "\x60 \x60\x60 ", "[", "[[", "]
     for (const start of ["# Decisions\n", "## ", "- ", "---\n", "**Tags:** "]) assert.ok(Array.isArray(await free(start + text)));
   });
 }
+
+test("with grow, a named notes folder counts as no project if its repository has no card or can't be read", async t => {
+  const f = repositories(t);
+  const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+  process.env.GIT_CEILING_DIRECTORIES = f.env.GIT_CEILING_DIRECTORIES;
+  t.after(() => {
+    if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+    else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+  });
+  const [unknown, broken, plain] = [f.repo("unknown"), f.plain("broken"), f.plain("plain")];
+  fs.writeFileSync(path.join(broken, ".git"), "garbage");
+  const folders = [unknown, broken, plain].map(dir => {
+    fs.writeFileSync(path.join(dir, path.basename(dir) + ".md"), "rule");
+    return { path: dir, type: "lesson", project: null };
+  });
+  const joined = [{ id: "member-12345678", name: "member", memory: null }];
+  const listing = await listSources({ dir: f.home, folders, joined, grow: true });
+  const found = [];
+  for (const source of listing.sources) {
+    const { notes } = await parseSource(source, { ...listing, joined: new Set([joined[0].id]) });
+    found.push(...titles(notes));
+  }
+  assert.deepEqual(found.sort(), ["broken", "plain", "unknown"]);
+});
+
+test("with grow, a warning doesn't name a file of an unknown project", async t => {
+  const { home, write, folder, list } = workspace(t);
+  const binary = write("notes/private-name.md", "a\0b");
+  const gone = write("notes/gone-name.md", "x");
+  const joined = new Set(["member"]);
+  const listing = await list([folder("notes")]);
+  fs.rmSync(gone);
+  const root = path.join(home, "brain");
+  const { warnings } = await withLock(root, async () =>
+    (await openStore(root)).update(listing, source => parseSource(source, { ...listing, joined })));
+  assert.equal(warnings.length, 2);
+  assert.doesNotMatch(warnings.join("\n"), /-name/);
+  const all = await parseSource(listing.sources.find(({ path: file }) => file === binary), listing);
+  assert.match(all.warnings[0], /private-name/);
+});

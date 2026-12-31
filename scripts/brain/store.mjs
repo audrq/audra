@@ -36,7 +36,7 @@ const SOURCE_TEMP = /^[0-9a-f]{16}-[0-9a-f]{16}\.json\.\d+\.tmp$/;
 const SOURCE_BAD = /^[0-9a-f]{16}-[0-9a-f]{16}\.json\.bad$/;
 const CATALOG_TEMP = /^catalog\.json\.\d+\.tmp$/;
 const OTHER_FILES =
-  /^(?:(?:server\.json|joined\.json|open-[0-9a-f]{16}\.html)(?:\.\d+\.tmp)?|joined\.json\.bad|lock\.[0-9a-f-]+\.old)$/;
+  /^(?:(?:server\.json|joined\.json|open-[0-9a-f]{16}\.html|[0-9a-f]{24}\.grow)(?:\.\d+\.tmp)?|joined\.json\.bad|lock\.[0-9a-f-]+\.old)$/;
 
 const MIN_OVERLAP = 0.6;
 const MAX_COMPARISONS = 1_000_000;
@@ -495,7 +495,8 @@ async function updateIndex(root, listing, parse, { full = false } = {}) {
       parsed = await parse(source, newest && !full && sameParsing(known, source) ? newest.doc.cursor : null);
       if (!Array.isArray(parsed?.notes)) throw new Error("no notes returned");
     } catch (error) {
-      warn(`${source.label} couldn't be read (${reason(error)}). ` +
+      // The parser gives another label to a file that mustn't be named.
+      warn(`${error.label ?? source.label} couldn't be read (${reason(error)}). ` +
         (newest ? "Its earlier notes were kept." : "It isn't in the index."));
       if (newest) entries.set(id, known);
       else if (bad.length) keepEntry(id);

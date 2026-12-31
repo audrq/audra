@@ -311,6 +311,7 @@ export async function listSources({ dir, folders = [], maxFiles = MAX_FILES, joi
   const git = new Map();
   const guess = (label, path) => {
     if (!projects.length) return null;
+    // People keep notes in repositories too. One without a card counts as no project, because the user named the folder.
     if (!git.has(path)) git.set(path, gitProject(path, projects));
     return git.get(path) ?? segmentProject(label, projects);
   };
@@ -574,9 +575,17 @@ function memoryNote(source, head, body) {
  * joined: the IDs of the joined projects if only their notes are wanted.
  */
 export async function parseSource(source, { projects = [], joined = null } = {}) {
-  const content = await readText(source);
+  // With grow, a file that no joined project owns isn't named, as it may belong to a project that stays out.
+  const owned = !joined || joined.has(source.project) || joined.has(source.fallback);
+  const label = owned ? source.label : "A file of an unknown project";
+  let content;
+  try {
+    content = await readText({ path: source.path, label });
+  } catch (error) {
+    throw Object.assign(error, { label });
+  }
   if (content.includes("\0")) {
-    return { notes: [], cursor: null, warnings: [`${source.label}: skipped, because it isn't a text file`] };
+    return { notes: [], cursor: null, warnings: [`${label}: skipped, because it isn't a text file`] };
   }
   const { head, tags, body } = splitFrontMatter(content);
   const named = source.kind === "card" ? null : namedProject(head);

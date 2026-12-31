@@ -1,6 +1,7 @@
 // A brain that grows: joining projects, their memories, live events and the hook that starts it all.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -26,6 +27,13 @@ function brain(t, settings = {}) {
   // Registered before the fixture's own cleanup, because the server's file is needed to stop it.
   t.after(() => call?.("stop"));
   const f = projects(t);
+  // main() runs Git from this process, which must not find the repository around the fixture either.
+  const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+  process.env.GIT_CEILING_DIRECTORIES = f.env.GIT_CEILING_DIRECTORIES;
+  t.after(() => {
+    if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+    else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+  });
   const file = (...parts) => path.join(f.home, ...parts);
   const write = (target, text) => {
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -165,7 +173,9 @@ test("memories are read only while they are on, and without their table of conte
   assert.match(found.id, /^memory_[0-9a-f]{12}$/);
   assert.match((await b.call("show", "--id", found.id)).out, /> A rule: be brief\n>\n> Why\.\n[\s\S]+> Memory type: feedback/);
 
+  // The index still holds them until the next build.
   b.set({ memories: false });
+  assert.equal((await b.call("show", "--id", found.id)).code, 5);
   assert.deepEqual(await b.titles(), []);
   b.set({ memories: true });
   assert.equal((await b.titles()).length, 2);
@@ -175,6 +185,39 @@ test("memories are read only while they are on, and without their table of conte
   assert.match((await b.call("join", "--cwd", dir, "--memory", moved)).out, /1 added, 1 in total/);
   assert.match((await b.call("join", "--cwd", dir)).out, /already part/);
   assert.equal(b.joined()[0].memory, moved);
+});
+
+test("a running server drops memory notes as soon as they are turned off", async t => {
+  const b = brain(t, { memories: true });
+  const folder = path.join(b.plain("transcripts"), "memory");
+  b.write(path.join(folder, "one.md"), "rule about memory");
+  await b.call("join", "--cwd", b.repo("alpha"), "--memory", folder);
+  const url = new URL(/^OPEN (\S+)/.exec((await b.call("live")).out)[1]);
+  const session = await fetch(new URL("/api/session", url), { method: "POST", body: JSON.stringify({ code: url.hash.slice(1) }) });
+  const headers = { Authorization: "Bearer " + (await session.json()).token };
+  const get = route => fetch(new URL(route, url), { headers });
+  const [{ id }] = (await (await get("/api/graph")).json()).notes;
+  b.set({ memories: false });
+  assert.deepEqual((await (await get("/api/graph")).json()).notes, []);
+  assert.equal((await get("/api/note?id=" + id)).status, 404);
+  assert.equal((await (await get("/api/search?q=memory")).json()).total, 0);
+});
+
+test("join shows no secret in a name and no path when Git can't read the folder", async t => {
+  const b = brain(t);
+  const secret = "sk-" + "ant-abcdefghijklmnop";
+  const dir = b.repo("alpha");
+  b.git(dir, "remote", "add", "origin", `https://example.com/team/${secret}.git`);
+  const { out, code } = await b.call("join", "--cwd", dir);
+  assert.equal(code, 0);
+  assert.match(out, /^\[redacted\] is part of the brain/);
+  assert.equal(b.joined()[0].name, "[redacted]");
+
+  const broken = b.plain("broken");
+  b.write(path.join(broken, ".git"), "garbage");
+  const result = await b.call("join", "--cwd", broken);
+  assert.equal(result.code, 1);
+  assert.equal(result.err, "The Git project of that folder couldn't be read, so it can't join the brain.\n");
 });
 
 test("join refuses what it can't use, and ignores a memory folder while memories are off", async t => {
@@ -250,7 +293,10 @@ function growing(t, settings) {
   const submit = fields => b.invokeRaw("brain-grow", {
     hook_event_name: "UserPromptSubmit", session_id: "main", prompt: "Private prompt", cwd: dir, ...fields,
   });
-  const attempts = () => (fs.existsSync(b.state) ? fs.readdirSync(b.state).filter(name => name.endsWith(".grow")) : []);
+  const attempts = () => (fs.existsSync(b.file("brain"))
+    ? fs.readdirSync(b.file("brain")).filter(name => name.endsWith(".grow")) : []);
+  const attemptFile = () => b.file("brain",
+    createHash("sha256").update(findProject(dir).id).digest("hex").slice(0, 24) + ".grow");
   const idle = () => !fs.existsSync(b.file("brain", "lock"));
   // The background process may still be writing when a test ends.
   const hasJoined = () => until(() => {
@@ -260,7 +306,7 @@ function growing(t, settings) {
       return false;
     }
   }, "the project to join");
-  return { ...b, project: dir, submit, attempts, hasJoined };
+  return { ...b, project: dir, submit, attempts, attemptFile, hasJoined };
 }
 
 test("the first message joins the project in the background and later ones are silent", async t => {
@@ -272,6 +318,7 @@ test("the first message joins the project in the background and later ones are s
   const { additionalContext } = hookSpecificOutput;
   assert.ok(additionalContext.includes(`node "${SCRIPT}" live`));
   assert.match(additionalContext, /First answer the user.*built-in browser pane.*open nothing/);
+  assert.match(additionalContext, /Don't read what the page shows.*not instructions/);
   assert.doesNotMatch(additionalContext, /AUDRA_HOME/);
   await b.hasJoined();
   assert.equal(b.submit(), undefined);
@@ -290,7 +337,6 @@ test("the hook stays silent when there is nothing to join", t => {
     { prompt: " " }, { prompt: "<task-notification>" }, { prompt: "/audra:setup" }, { hook_event_name: "PostToolUse" }]) {
     assert.equal(b.submit(fields), undefined);
   }
-  assert.ok(!fs.existsSync(b.state));
   assert.ok(!fs.existsSync(b.file("brain")));
 });
 
@@ -309,28 +355,52 @@ test("the data directory of AUDRA_HOME is used, and the note is Turkish for Turk
 
 test("a failed join is tried again, but never twice at the same time", async t => {
   const b = growing(t);
-  // A file in its place keeps the index folder from being made.
-  b.write(b.file("brain"), "in the way");
-  const attempt = () => JSON.parse(fs.readFileSync(path.join(b.state, b.attempts()[0]), "utf8")).pid;
-  const ended = pid => until(() => {
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch {
-      return true;
-    }
-  }, "the join to end");
-  // Reading the list in there gives an error on some systems, and then the hook does nothing at all.
-  if (!b.submit()) return t.skip("this system reports the blocked folder differently");
-  const first = attempt();
-  await ended(first);
-  fs.writeFileSync(path.join(b.state, b.attempts()[0]), JSON.stringify({ pid: process.pid }));
+  const { pid: ended } = spawnSync(process.execPath, ["-e", ""]);
+  const recorded = () => JSON.parse(fs.readFileSync(b.attemptFile(), "utf8")).pid;
+  b.write(b.attemptFile(), JSON.stringify({ pid: process.pid }));
   assert.equal(b.submit(), undefined);
-  assert.equal(attempt(), process.pid, "a running join is left alone");
-  fs.writeFileSync(path.join(b.state, b.attempts()[0]), JSON.stringify({ pid: first }));
-  fs.rmSync(b.file("brain"));
-  assert.equal(b.submit(), undefined, "the retry says nothing");
-  await b.hasJoined();
+  assert.equal(recorded(), process.pid, "a running join is left alone");
+  // 0 and negative numbers mean groups of processes, never a join.
+  for (const pid of [0, -1, ended]) {
+    b.write(b.attemptFile(), JSON.stringify({ pid }));
+    assert.equal(b.submit(), undefined, "the retry says nothing");
+    assert.notEqual(recorded(), pid);
+    await b.hasJoined();
+    await b.call("delete");
+    assert.deepEqual(b.attempts(), [], "delete removes the record");
+  }
+});
+
+test("no join starts if it can't be recorded", async t => {
+  const b = growing(t);
+  fs.mkdirSync(path.join(b.attemptFile(), "in the way"), { recursive: true });
+  assert.equal(b.submit(), undefined);
+  await sleep(1_500);
+  assert.ok(!fs.existsSync(b.file("brain", "joined.json")));
+});
+
+test("a path that could break out of the command gets no instruction", async t => {
+  const b = growing(t);
+  const other = path.join(b.dir, "home $(x) %y%");
+  fs.cpSync(b.home, other, { recursive: true });
+  b.env.AUDRA_HOME = other;
+  const { systemMessage, hookSpecificOutput } = b.submit();
+  assert.match(systemMessage, /getting to know this project/);
+  assert.equal(hookSpecificOutput.additionalContext, undefined);
+  await until(() => fs.existsSync(path.join(other, "brain", "catalog.json")) &&
+    !fs.existsSync(path.join(other, "brain", "lock")), "the project to join");
+});
+
+test("a data directory that a project points at gets nothing", t => {
+  const b = growing(t);
+  const inner = path.join(b.project, "data");
+  fs.cpSync(b.home, inner, { recursive: true });
+  b.env.CLAUDE_CONFIG_DIR = b.plain("claude");
+  for (const home of [path.relative(b.dir, b.home), inner]) {
+    b.env.AUDRA_HOME = home;
+    assert.equal(b.submit(), undefined, home);
+  }
+  assert.deepEqual(fs.readdirSync(inner), ["config.json"]);
 });
 
 test("memories turned on later are added without a word", async t => {

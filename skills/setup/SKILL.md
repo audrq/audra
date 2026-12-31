@@ -119,6 +119,8 @@ Write the answers to a JSON file in a temporary folder, then run `node "<script>
 
 The answers may hold `mode`, `advisor`, `tools`, `codePreference`, `removeHosts`, `brain` and the six switches. Include only what the user answered or what these steps say to send, since everything else keeps its saved value. `removeHosts` lists other apps, such as `["codex"]`, whose entry and worker table should go. Turn the tool itself off in `tools`. `codePreference` breaks ties between equally suitable tools. Leave it out unless the user states an order. Never store credentials.
 
+If the user turned `memories` off and the brain stays on, run `brain.mjs build` after saving, with `node` from the same folder as the setup script. It deletes the copies of the memory notes from the index.
+
 The script validates the answers, keeps existing lessons and the other apps' entries unless you remove them, and writes `config.json`. In `subagents` mode it also writes the worker table, `workers-<host>.md`. Exit code 1 with an invalid existing config means nothing was overwritten. Explain the problem and let the user decide. Exit code 2 means the answers need correcting, for instance a relative or network folder path. A mistake in `brain.folders` isn't saved, so no folder is half added.
 
 A Claude-only setup produces this file:

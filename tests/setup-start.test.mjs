@@ -81,6 +81,34 @@ test("stays silent for agent, automated and plan mode prompts", t => {
   assert.deepEqual(fs.readdirSync(home), []);
 });
 
+test("a non-interactive run is left alone and not counted", t => {
+  const { submit, env, home } = start(t);
+  env.CLAUDE_CODE_ENTRYPOINT = "sdk-cli";
+  assert.equal(submit(), undefined);
+  assert.deepEqual(fs.readdirSync(home), []);
+  env.CLAUDE_CODE_ENTRYPOINT = "cli";
+  assert.ok(submit());
+});
+
+test("a data directory that a project points at is left alone", t => {
+  const { submit, env, dir } = start(t);
+  const project = path.join(dir, "project");
+  fs.mkdirSync(path.join(project, ".git"), { recursive: true });
+  fs.mkdirSync(path.join(project, "sub"));
+  env.CLAUDE_CONFIG_DIR = path.join(dir, "claude");
+  for (const home of ["audra", path.join(project, "data")]) {
+    env.AUDRA_HOME = home;
+    assert.equal(submit({ cwd: path.join(project, "sub") }), undefined, home);
+  }
+  assert.ok(!fs.existsSync(path.join(project, "data")));
+  // Claude's own folder can be a repository that holds AUDRA_HOME.
+  env.CLAUDE_CONFIG_DIR = project;
+  env.AUDRA_HOME = path.join(project, "data");
+  assert.ok(submit({ cwd: project, session_id: "claude folder" }));
+  env.AUDRA_HOME = "";
+  assert.ok(submit({ cwd: project, session_id: "default" }));
+});
+
 test("the note is Turkish for a Turkish locale or Turkish letters", t => {
   const { submit, env } = start(t);
   assert.match(submit({ session_id: "letters", prompt: "kapı" }).systemMessage, /kurulmadı/);

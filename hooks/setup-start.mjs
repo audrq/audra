@@ -5,6 +5,7 @@ import path from "node:path";
 import { writeAtomic } from "../scripts/project-card.mjs";
 import { SETUP_STATE } from "../scripts/setup.mjs";
 import { dataDir } from "./lib/config.mjs";
+import { projectHoldsData } from "./lib/project-data.mjs";
 import { AUTOMATED_PROMPT, runHook } from "./lib/run.mjs";
 
 const MAX_SESSIONS = 3;
@@ -34,6 +35,9 @@ function run(input) {
   const { session_id: id, prompt } = input;
   if (typeof id !== "string" || !id.trim() || typeof prompt !== "string" || !prompt.trim() ||
       AUTOMATED_PROMPT.test(prompt) || input.permission_mode === "plan") return;
+  // Nobody can answer in a non-interactive run.
+  if (process.env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk")) return;
+  if (projectHoldsData(input.cwd || process.cwd())) return;
   // A config that can't be read is still a setup, and not ours to replace.
   const dir = dataDir();
   if (fs.existsSync(path.join(dir, "config.json"))) return;
