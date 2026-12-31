@@ -14,14 +14,26 @@ const TOKENS = [
   /AKIA[A-Z0-9]{16}|AIza[\w-]{20,}|xox[a-z]-[\w-]{10,}/gi,
   /(?<![A-Za-z0-9])ASIA[A-Z0-9]{16}/g,
   /(?<![a-z0-9])(?:glpat-[\w-]{16,}|npm_[a-z0-9]{30,}|hf_[a-z0-9]{24,})/gi,
+  /(?<![A-Za-z0-9])(?:SG\.[\w-]{16,}\.[\w-]{16,}|GOCSPX-[\w-]{20,})/g,
+  // Package names start with pypi- too, but they are shorter and rarely hold a digit.
+  /(?<![a-z0-9])pypi-(?=[\w-]{0,200}\d)[\w-]{30,}/gi,
+  /hooks\.slack\.com\/(?:services|workflows|triggers)\/[\w/-]{16,}/gi,
 ];
 const DOTTED = /[\w-]+(?:\.[\w-]+)*/g;
 
-const NAME = String.raw`(?:password|passwd|passphrase|pwd(?![=:][\\/~])|parola|s\u0327?ifre|\u015fifre|token|secret|` +
-  String.raw`(?:api|access|account|private|secret|signing|encryption)[_-]?key)`;
+// The i flag pairs i with I only, so the Turkish letters are listed, composed and decomposed.
+const I = String.raw`(?:[i\u0131\u0130]\u0307?)`;
+// Endings such as those in şifresi, parolam, parolanız and şifreleri.
+const ENDING = `(?:l[ae]r)?(?:s?${I}|${I}?[mn](?:${I}z)?)?`;
+// As part of a longer word, as in compass, pass means something else.
+const PASSWORD = String.raw`(?:password|passwd|passphrase|(?<![a-z0-9\u00c0-\u024f])pass|pwd(?![=:][\\/~])|` +
+  String.raw`(?:parola|(?:s\u0327?|\u015f)${I}fre)${ENDING})`;
+const NAME = String.raw`(?:${PASSWORD}|token|secret|` +
+  String.raw`(?:api|access|account|private|secret|signing|encryption)[_-]?key(?:[_-]?base)?)`;
 const GAP = String.raw`[^\S\r\n]*`;
 // Allows a quoted name, as in JSON, and bold Markdown.
-const ASSIGN = String.raw`(${NAME}\\?["'\x60*_]{0,3}${GAP}(?::=|=>|[:=])\*{0,2}${GAP})\\?`;
+const assign = name => String.raw`(${name}\\?["'\x60*_]{0,3}${GAP}(?::=|=>|[:=])\*{0,2}${GAP})\\?`;
+const ASSIGN = assign(NAME);
 // The last form covers quotes that are escaped themselves, as in JSON inside a string.
 const QUOTED = new RegExp(ASSIGN +
   String.raw`(?:(?<!\\)"(?:\\.|[^"\\\r\n]){8,500}"|(?<!\\)'(?:\\.|[^'\\\r\n]){8,500}'|["'][^"'\r\n]{8,}["'])`, "gi");
@@ -31,7 +43,18 @@ const NOT_VALUE = String.raw`(?!\[redacted\]|=|\$[({a-z_]|%[a-z_]{1,60}%|<[^>\s]
 // Ordinary words follow "token:" in prose, so an unquoted value needs a digit unless it's written as NAME=value.
 const UNQUOTED = new RegExp(
   ASSIGN + String.raw`["'\x60]?${NOT_VALUE}(?:(?<==)|(?=[^\s"'\x60]{0,200}\d))[^\s"'\x60]{8,}["'\x60]?`, "gi");
-const URL_PASSWORD = new RegExp(String.raw`(:\/\/[^\s/:@]{0,200}:)${NOT_VALUE}[^\s/@]{1,200}(?=@)`, "gi");
+// A length such as 8-12 describes a password.
+const NOT_RANGE = String.raw`(?!\d{1,3}[-\u2013]\d{1,3}(?!\S))`;
+// Passwords are often short. A digit is needed here even after =.
+const SHORT = new RegExp(
+  assign(PASSWORD) + String.raw`["'\x60]?${NOT_VALUE}${NOT_RANGE}(?=[^\s"'\x60]{0,200}\d)[^\s"'\x60]{4,}["'\x60]?`, "gi");
+// In a table the value stands in the cell after the name. Other lines with a pipe are often shell commands.
+const TABLE_ROW = /^[ \t>]*\|.*$/gm;
+const CELL_CHAR = String.raw`(?:[^\s|\\]|\\\|?)`;
+const CELL = new RegExp(String.raw`(${PASSWORD}["'\x60*_:=]{0,5}${GAP}\|${GAP})["'\x60*_]{0,3}` +
+  String.raw`${NOT_VALUE}${NOT_RANGE}(?=${CELL_CHAR}{0,200}\d)${CELL_CHAR}{4,}`, "gi");
+// Up to the last @ before a slash, because a password may hold one itself.
+const URL_PASSWORD = new RegExp(String.raw`(:\/\/[^\s/:@]{0,200}:)${NOT_VALUE}[^\s/]{1,200}(?=@)`, "gi");
 const AUTHORIZATION = new RegExp(
   String.raw`(\bbearer[ \t]+|\bauthorization["']?${GAP}[:=]${GAP}["']?basic[ \t]+)` +
   String.raw`(?=[\w.~+/=-]{0,200}\d)[\w.~+/=-]{16,}`, "gi");
@@ -71,9 +94,10 @@ function redactWebToken(run) {
 /** Replaces whatever looks like a secret and keeps the text around it. Redacting twice changes nothing more. */
 export function redact(text) {
   let result = redactKeys(text);
-  for (const pattern of [QUOTED, UNQUOTED, URL_PASSWORD, AUTHORIZATION]) {
+  for (const pattern of [QUOTED, UNQUOTED, SHORT, URL_PASSWORD, AUTHORIZATION]) {
     result = result.replace(pattern, "$1" + REDACTED);
   }
+  result = result.replace(TABLE_ROW, row => row.replace(CELL, "$1" + REDACTED));
   for (const pattern of TOKENS) result = result.replace(pattern, REDACTED);
   return result.replace(DOTTED, redactWebToken);
 }

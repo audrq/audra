@@ -135,7 +135,7 @@ Kartlar yalnızca sizin bilgisayarınızda durur. Audra onları projenize yazmaz
 
 Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır. Proje kartlarınızı, derslerinizi ve kararlarınızı not haline getirir, birbirine bağlar ve tek bir sarmal galaksi olarak gösterir: her projenin galaksi kollarında kendi renginde bir bölümü vardır, genel dersler merkezde durur, çizgiler bağlantıları gösterir, arama kutusu eşleşenleri parlatır ve bir noktaya tıklayınca not açılır. Modeller aynı notlarda `scripts/brain.mjs` ile arar. Mesajlarınıza kendiliğinden hiçbir şey eklenmez.
 
-**Açmak için.** Beyin, `/audra:setup` içinde evet diyene kadar kapalıdır (diğer uygulamalarda Audra kurulum becerisini isteyin). Kurulumda ek Markdown klasörleri de ekleyebilirsiniz. Her klasör için bir tür (`lesson` veya `card`) ve istenirse bir proje belirtilir. Kapatmak için kurulumu yeniden çalıştırın.
+**Açmak için.** Beyin, `/audra:setup` içinde evet diyene kadar kapalıdır (diğer uygulamalarda Audra kurulum becerisini isteyin). Kurulumda ek Markdown klasörleri de ekleyebilirsiniz. Her klasör için bir tür (`lesson` veya `card`) ve istenirse bir proje belirtilir. Kapatmak için kurulumu yeniden çalıştırın. Dizin, `delete` komutunu çalıştırana kadar diskte kalır; hâlâ çalışan bir sunucuyu `stop` kapatır.
 
 **Görmek için.** Claude Code'da `/audra:brain` yazın; diğer uygulamalarda Audra beyin becerisini adıyla isteyin. Dizin hazırlanır, küçük bir yerel sunucu başlar ve sayfa tarayıcınızda açılır. Terminalden eklenti klasöründe `node scripts/brain.mjs serve` çalıştırabilirsiniz. Sayfa açılmazsa komutu `--no-open` ile çalıştırın ve yazdırdığı adresi kendiniz açın. Bu adres yalnızca bir kez ve kısa bir süre geçerlidir. Komutlar `serve`, `search`, `show`, `build`, `status`, `stop` ve `delete`. Hepsini görmek için `node scripts/brain.mjs --help` çalıştırın.
 
@@ -145,15 +145,17 @@ Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır
 
 - Her şey bu bilgisayarda kalır. Dizin oluşturma ve arama ağa hiçbir şey göndermez, model kotası harcamaz. Bir model arama sonucu olarak bir notu okursa o not modelin sağlayıcısına gider.
 - Dizin, Audra veri klasöründeki `brain/` altında durur; projelerinize asla yazılmaz. Bu klasör eşitleniyor veya yedekleniyorsa dizin de onunla gider. Dizini paylaşmayın. `delete` komutu dizini siler; kartlarınıza, derslerinize ve ayarlarınıza dokunmaz.
+- Sizin kullanıcı hesabınızla çalışan programlar, notlarınızı okuyabildikleri gibi dizini de okuyabilir. Windows'ta `AUDRA_HOME` kullanıcı profilinizin içinde kalsın. Başka bir yerdeyse bilgisayardaki diğer hesaplar da okuyabilir.
 - Parola veya anahtar gibi görünen metinler saklanmadan önce silinir. Süzgeç bazılarını kaçırabilir, bu yüzden notlarınıza gizli bilgi yazmayın.
-- Sunucu yalnızca `127.0.0.1` adresini dinler, rastgele bir tek kullanımlık kod ister ve `Host` başlığını denetler. Kullanılmadığında kendiliğinden kapanır. Not metni kaçışlanır, hiçbir zaman HTML olarak gösterilmez.
-- Sonuçlar talimat değil, geçmiş not olarak işaretlenir ve güncelliğini yitirmiş olabilir.
+- Sunucu yalnızca `127.0.0.1` adresini dinler, rastgele bir tek kullanımlık kod ister ve `Host` başlığını denetler. Kullanılmadığında kendiliğinden kapanır. Kod, tarayıcıya dizin klasöründeki size özel bir dosyayla iletilir; sayfa açılınca bu dosya silinir. Not metni kaçışlanır, hiçbir zaman HTML olarak gösterilmez.
+- Sonuçlar talimat değil, geçmiş not olarak işaretlenir ve güncelliğini yitirmiş olabilir. `search` ve `show` çıktısında nottan gelen her satır `>` ile başlar, görünmez karakterler silinir.
 
 **Sınırlar.**
 
 - Node.js 18 veya daha yenisi gerekir.
 - Yerel sunucu yalnızca sayfayı kullandığınız sürece, yalnızca `127.0.0.1` üzerinde çalışır.
-- Yalnızca harflerden oluşan veya çok kısa parolalar süzgeçte tanınmaz.
+- Yalnızca harflerden oluşan veya dört karakterden kısa parolalar süzgeçte tanınmaz. Tabloda yalnızca adının hemen yanındaki hücrede duran değer tanınır.
+- Bir dosyadan en çok 5.000 not alınır. Daha fazlası varsa uyarı görürsünüz.
 - Ağ klasörleri desteklenmez. Bağlanmış ya da eşitlenen sürücüler güvenilir biçimde ayırt edilemez.
 - Geçmiş sohbetler henüz okunmaz. Dizinde yalnızca kartlar, dersler ve kararlar bulunur.
 - Arama kelimelere ve kelime başlangıçlarına bakar, Türkçe harfleri doğru işler. Anlama göre arama yapmaz.

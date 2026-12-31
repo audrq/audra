@@ -197,6 +197,15 @@ test("the same notes in another order give the same links", () => {
   assert.deepEqual(sorted([...notes].reverse()), sorted(notes));
 });
 
+test("many links into one file with many headings finish", () => {
+  // Quadratic work would take minutes here.
+  const count = 30_000;
+  const notes = many(count, i => note("n" + i, {
+    sourceKey: "lessons/big.md", title: "Part " + i, key: "part " + i, refs: [{ sourceKey: "lessons/big.md", anchor: "part-" + (i + 1) }],
+  }));
+  assert.equal(findLinks(notes, []).length, count - 1);
+});
+
 test("5,000 notes", () => {
   const names = many(40, i => ({ id: "p" + i, name: "Project" + i }));
   const filler = "Some ordinary words about a şifre and planGate. ".repeat(100);

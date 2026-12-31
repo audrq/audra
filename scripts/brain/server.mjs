@@ -10,7 +10,8 @@ const PAGE_DIR = fileURLToPath(new URL("../../brain/", import.meta.url));
 const CODE_MS = 60_000;
 const IDLE_MS = 15 * 60_000;
 const STOP_GRACE_MS = 2_000;
-const ANSWER_MS = 3_000;
+// A closed port refuses at once, so only a server that is busy with a large index gets this long.
+const ANSWER_MS = 10_000;
 const MAX_BODY_BYTES = 1_024;
 const MAX_PARAM_CHARS = 500;
 
@@ -119,7 +120,7 @@ function param(params, name, required = false) {
   return value;
 }
 
-function apiRoutes({ data, version, token, codes, touch, stop }) {
+function apiRoutes({ data, version, token, codes, touch, stop, onCodeUsed, onError }) {
   const graph = cachedGraph(data);
   const json = value => ({ body: JSON.stringify(value) });
   return new Map([
@@ -127,6 +128,11 @@ function apiRoutes({ data, version, token, codes, touch, stop }) {
       const code = (await readJson(req))?.code;
       if (typeof code !== "string" || !codes.use(code)) throw new HttpError(401, "invalid or expired code");
       touch();
+      try {
+        onCodeUsed(code);
+      } catch (error) {
+        onError(error);
+      }
       return json({ token });
     } }],
     ["/api/graph", { method: "GET", run: async () => ({ body: await graph() }) }],
@@ -196,9 +202,10 @@ function listen(server) {
 
 // data: { revision(), graph(), note(id), search(query, { project, type }) }, each sync or async.
 // revision() changes whenever the index does; note() gives a falsy value for an unknown ID.
+// onCodeUsed(code) runs when a page has traded its code for the token.
 // Resolves once the server listens. `closed` resolves after any kind of stop: stop(), /api/stop or idling.
 export async function startServer({
-  data, version, pageDir = PAGE_DIR,
+  data, version, pageDir = PAGE_DIR, onCodeUsed = () => {},
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, onError = console.error,
 }) {
   const token = randomBytes(32).toString("base64url");
@@ -227,7 +234,7 @@ export async function startServer({
 
   const routes = new Map([
     ...pageRoutes(pageDir),
-    ...apiRoutes({ data, version, token, codes: oneTimeCodes(now), touch, stop }),
+    ...apiRoutes({ data, version, token, codes: oneTimeCodes(now), touch, stop, onCodeUsed, onError }),
   ]);
   const port = await listen(server);
   server.on("request", requestHandler({ routes, host: `${ADDRESS}:${port}`, token, touch, onError }));
@@ -240,10 +247,15 @@ export const pageUrl = (port, code) => `http://${ADDRESS}:${port}/#${code}`;
 const ACTIONS = { ping: "GET", code: "POST", stop: "POST" };
 
 // Lets another process use a running server: action is "ping", "code" or "stop".
-// Resolves to the answer, or to null if this server isn't there (anymore).
+// Resolves to the answer, or to null if this server isn't there (anymore): the port is closed or something else answers.
+// Rejects with code "SERVER_BUSY" if that stays unclear, because the server may still be running.
 export function askServer({ port, token }, action, { timeoutMs = ANSWER_MS } = {}) {
-  return new Promise(resolve => {
-    const none = () => resolve(null);
+  return new Promise((resolve, reject) => {
+    const failed = error => {
+      // Codes with HPE come from the HTTP parser, so whatever answers there isn't a web server.
+      if (error.code === "ECONNREFUSED" || error.code?.startsWith?.("HPE_") || error instanceof SyntaxError) resolve(null);
+      else reject(Object.assign(new Error("The brain's server is busy and doesn't answer. Try again in a moment."), { code: "SERVER_BUSY" }));
+    };
     const req = request({
       host: ADDRESS, port, path: "/api/" + action, method: ACTIONS[action], agent: false,
       headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(timeoutMs),
@@ -253,11 +265,11 @@ export function askServer({ port, token }, action, { timeoutMs = ANSWER_MS } = {
         res.setEncoding("utf8");
         for await (const chunk of res) body += chunk;
         resolve(res.statusCode === 200 ? JSON.parse(body) : null);
-      } catch {
-        none();
+      } catch (error) {
+        failed(error);
       }
     });
-    req.on("error", none);
+    req.on("error", failed);
     req.end();
   });
 }

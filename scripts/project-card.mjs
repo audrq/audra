@@ -2,7 +2,6 @@
 // Project cards: a short, reusable description of a project that workers read before they change it.
 // Cards live in the Audra data directory. Nothing here writes to the project.
 // Exit codes: 0 done, 1 failed, 2 bad arguments, 5 no card, 6 the project changed during introduction.
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
@@ -12,6 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dataDir } from "../hooks/lib/config.mjs";
+import { runGit } from "./programs.mjs";
 import { hasSecret } from "./secrets.mjs";
 
 export const HEADINGS = [
@@ -71,21 +71,14 @@ const digest = value => createHash("sha256").update(value).digest("hex");
 
 // Git and project identity
 
-function runGit(cwd, args) {
-  // Without optional locks, status leaves the index alone.
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
-  delete env.GIT_DIR;
-  delete env.GIT_WORK_TREE;
-  delete env.GIT_INDEX_FILE;
-  const result = spawnSync("git", args, {
-    cwd, env, encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024,
-  });
+function tryGit(cwd, args) {
+  const result = runGit(cwd, args);
   if (result.error) throw new CardError(`Couldn't run git (${result.error.code ?? result.error.message}).`);
   return result;
 }
 
 function git(cwd, args, accepted = [0]) {
-  const result = runGit(cwd, args);
+  const result = tryGit(cwd, args);
   if (!accepted.includes(result.status)) {
     throw new CardError(`git ${args[0]} failed: ${result.stderr.trim().slice(0, 300)}`);
   }
@@ -121,7 +114,7 @@ const fileName = name => name
 /** Null outside a Git work tree. */
 export function findProject(cwd) {
   if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return null;
-  const result = runGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
+  const result = tryGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
   if (result.status !== 0) {
     if (/not a git repository|must be run in a work tree/i.test(result.stderr)) return null;
     throw new CardError("Couldn't read the Git repository: " + result.stderr.trim().slice(0, 300));
@@ -220,9 +213,9 @@ function rulesDigest(root) {
 function staleReasons(project, card) {
   const reasons = [];
   const { commit, rules } = card.head;
-  const hasHead = runGit(project.root, ["rev-parse", "--verify", "-q", "HEAD"]).status === 0;
+  const hasHead = tryGit(project.root, ["rev-parse", "--verify", "-q", "HEAD"]).status === 0;
   const range = /^[0-9a-f]{7,64}$/.test(commit ?? "") ? commit + "..HEAD" : commit === "" && "HEAD";
-  const count = range && hasHead ? runGit(project.root, ["rev-list", "--count", range]) : null;
+  const count = range && hasHead ? tryGit(project.root, ["rev-list", "--count", range]) : null;
   if (hasHead && count?.status !== 0) reasons.push("the card's commit is missing");
   else if (Number(count?.stdout) > STALE_COMMITS) reasons.push(Number(count.stdout) + " commits since the card");
   if (rules !== rulesDigest(project.root)) reasons.push("CLAUDE.md, AGENTS.md or GEMINI.md changed");

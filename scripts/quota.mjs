@@ -4,9 +4,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isEnabled, loadConfig } from "../hooks/lib/config.mjs";
+import { SAFE_DIR, envValue, windowsProgram } from "./programs.mjs";
 
 const USAGE = `Usage:
   node quota.mjs [--json]`;
@@ -72,14 +73,6 @@ export function parseArgs(argv) {
 
 // Executable and environment helpers
 
-function envValue(env, target) {
-  const upper = target.toUpperCase();
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toUpperCase() === upper && value) return value;
-  }
-  return "";
-}
-
 export function resolveExe(name, env = process.env) {
   if (/[\\/]/.test(name)) {
     if (process.platform === "win32" && !isFile(name) && !/\.[a-z0-9]+$/i.test(name)) {
@@ -94,7 +87,8 @@ export function resolveExe(name, env = process.env) {
     const exts = /\.[a-z0-9]+$/i.test(name) ? [""] : [".exe", ".cmd", ".bat"];
     for (const rawDir of pathVal.split(delimiter)) {
       const dir = rawDir.trim().replace(/^"(.*)"$/, "$1");
-      if (!dir) continue;
+      // A relative entry depends on the folder this runs in, which may be a project.
+      if (!isAbsolute(dir)) continue;
       for (const ext of exts) {
         const candidate = join(dir, name + ext);
         if (isFile(candidate)) return candidate;
@@ -532,6 +526,15 @@ export function runCommand(exe, args, { env = process.env, timeoutMs = TIMEOUT_M
       resolve({ ok: false, stdout: "", stderr: "" });
       return;
     }
+    if (process.platform === "win32") {
+      // resolveExe found nothing in PATH, so Windows could only find it in the temp folder.
+      if (!/[\\/]/.test(exe)) {
+        resolve({ ok: false, stdout: "", stderr: "" });
+        return;
+      }
+      // A .cmd file often starts node by its bare name, and cmd would look for that in the temp folder first.
+      env = { ...env, NoDefaultCurrentDirectoryInExePath: "1" };
+    }
 
     let child;
     try {
@@ -540,7 +543,7 @@ export function runCommand(exe, args, { env = process.env, timeoutMs = TIMEOUT_M
           resolve({ ok: false, stdout: "", stderr: "" });
           return;
         }
-        const cmd = envValue(env, "ComSpec") || "cmd.exe";
+        const cmd = envValue(env, "ComSpec") || windowsProgram("cmd.exe", env);
         const line = `""${exe}" ${args.map(a => `"${a}"`).join(" ")}"`;
         child = spawn(cmd, ["/d", "/v:off", "/s", "/c", line], {
           env, cwd: tmpdir(), windowsHide: true, shell: false, windowsVerbatimArguments: true,
@@ -569,7 +572,8 @@ export function runCommand(exe, args, { env = process.env, timeoutMs = TIMEOUT_M
     const timer = setTimeout(() => {
       try {
         if (process.platform === "win32" && child.pid) {
-          const killed = spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], { windowsHide: true });
+          const killed = spawnSync(windowsProgram("taskkill.exe"), ["/T", "/F", "/PID", String(child.pid)],
+            { cwd: SAFE_DIR, windowsHide: true });
           if (killed.error || killed.status !== 0) child.kill();
         } else {
           child.kill("SIGKILL");

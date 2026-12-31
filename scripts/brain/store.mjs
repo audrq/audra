@@ -34,7 +34,7 @@ const SOURCE_FILE = /^([0-9a-f]{16})-[0-9a-f]{16}\.json$/;
 const SOURCE_TEMP = /^[0-9a-f]{16}-[0-9a-f]{16}\.json\.\d+\.tmp$/;
 const SOURCE_BAD = /^[0-9a-f]{16}-[0-9a-f]{16}\.json\.bad$/;
 const CATALOG_TEMP = /^catalog\.json\.\d+\.tmp$/;
-const OTHER_FILES = /^(?:server\.json(?:\.\d+\.tmp)?|lock\.[0-9a-f-]+\.old)$/;
+const OTHER_FILES = /^(?:(?:server\.json|open-[0-9a-f]{16}\.html)(?:\.\d+\.tmp)?|lock\.[0-9a-f-]+\.old)$/;
 
 const MIN_OVERLAP = 0.6;
 const MAX_COMPARISONS = 1_000_000;
@@ -66,8 +66,9 @@ function isAlive(pid) {
 function isStale({ text, touched }) {
   if (Date.now() - touched > STALE_MS) return true;
   try {
-    const { pid, host } = JSON.parse(text);
-    return host === hostname() && Number.isInteger(pid) && pid > 0 && !isAlive(pid);
+    const { pid, host, platform } = JSON.parse(text);
+    // Windows and WSL usually share the host name, but can't see each other's processes.
+    return host === hostname() && platform === process.platform && Number.isInteger(pid) && pid > 0 && !isAlive(pid);
   } catch {
     // Its owner may be between creating and filling it.
     return false;
@@ -77,7 +78,9 @@ function isStale({ text, touched }) {
 const lockState = file => ({ text: readFileSync(file, "utf8"), touched: statSync(file).mtimeMs });
 
 function createLock(file) {
-  const text = JSON.stringify({ pid: process.pid, host: hostname(), time: new Date().toISOString(), token: randomUUID() });
+  const text = JSON.stringify({
+    pid: process.pid, host: hostname(), platform: process.platform, time: new Date().toISOString(), token: randomUUID(),
+  });
   const handle = openSync(file, "wx", FILE_MODE);
   try {
     writeFileSync(handle, text);
@@ -388,11 +391,15 @@ function carriedIds(oldNotes, newNotes) {
 function withIds(sourceKey, oldNotes, newNotes) {
   const ids = carriedIds(oldNotes, newNotes);
   const taken = new Set(ids.values());
+  // Counting from 2 again for every note would take hours for a file that repeats one heading.
+  const numbers = new Map();
   for (const note of newNotes) {
     if (ids.has(note)) continue;
     const base = `${note.type}_${sha(JSON.stringify([note.type, sourceKey, note.key])).slice(0, 12)}`;
+    let number = numbers.get(base) ?? 2;
     let id = base;
-    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    while (taken.has(id)) id = `${base}-${number++}`;
+    numbers.set(base, number);
     taken.add(id);
     ids.set(note, id);
   }

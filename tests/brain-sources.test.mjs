@@ -403,6 +403,22 @@ test("secrets are removed from every field before keys are made", async t => {
   }
 });
 
+test("a file gives at most 5,000 notes and says so", async t => {
+  const { write, list } = workspace(t);
+  const parse = async (name, content) => {
+    write(name, content);
+    const listing = await list();
+    return parseSource(listing.sources.find(({ label }) => name.endsWith(label)), listing);
+  };
+  const full = await parse("audra/lessons/a.md", "## a\n".repeat(5000));
+  assert.deepEqual([full.notes.length, full.warnings], [5000, []]);
+  const headings = await parse("audra/lessons/a.md", "## a\n".repeat(200_000));
+  assert.equal(headings.notes.length, 5000);
+  assert.match(headings.warnings.join(), /^lessons\/a\.md: .*5000/);
+  const bullets = await parse("audra/projects/b.md", `${NOTES_HEADING}\n${"- a\n".repeat(250_000)}`);
+  assert.deepEqual([bullets.notes.length, bullets.warnings.length], [5000, 1]);
+});
+
 test("a file that grows or disappears after listing rejects without its path", async t => {
   const { dir, write, list } = workspace(t);
   const file = write("audra/lessons/a.md", "## A\n\nb\n");

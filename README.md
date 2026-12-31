@@ -135,7 +135,7 @@ Cards stay on your computer. Audra never writes them into your project. A card a
 
 The brain is a local memory you can see and search. It turns your project cards, lessons and decisions into notes, links them and shows them as one spiral galaxy: each project has its own stretch of an arm in its own colour, general lessons sit in the core, lines show links, a search box lights up matches and a click opens the note. Models search the same notes with `scripts/brain.mjs`, and nothing is added to your messages automatically.
 
-**Turn it on.** The brain is off until you say yes in `/audra:setup` (in other apps, ask for the Audra setup skill). Setup also lets you add extra folders of Markdown notes, each with a type (`lesson` or `card`) and optionally a project. To turn it off, run setup again.
+**Turn it on.** The brain is off until you say yes in `/audra:setup` (in other apps, ask for the Audra setup skill). Setup also lets you add extra folders of Markdown notes, each with a type (`lesson` or `card`) and optionally a project. To turn it off, run setup again. The index then stays on disk until you run `delete`, and `stop` ends a server that is still running.
 
 **Open it.** Run `/audra:brain` in Claude Code, or ask for the Audra brain skill by name in other apps. It builds the index, starts a small local server and opens the page in your browser. From a terminal, run `node scripts/brain.mjs serve` in the plugin folder. If no page appears, run it with `--no-open` and open the address it prints. That address works once and only for a short time. The commands are `serve`, `search`, `show`, `build`, `status`, `stop` and `delete`. Run `node scripts/brain.mjs --help` to see them.
 
@@ -145,15 +145,17 @@ The brain is a local memory you can see and search. It turns your project cards,
 
 - Everything stays on this computer. Building and searching send nothing over the network and use no model quota. If a model reads a note as a search result, that note goes to the model's provider.
 - The index lies in `brain/` in the Audra data directory, never in your projects. If that folder is synced or backed up, the index goes with it. Don't share it. `delete` removes the index and leaves your cards, lessons and settings alone.
+- Programs that run under your user account can read the index, just as they can read your notes. On Windows, keep `AUDRA_HOME` inside your user profile. Elsewhere, other accounts on the computer may be able to read it.
 - Text that looks like a password or key is removed before it is stored. The filter can miss some, so keep secrets out of your notes.
-- The server listens on `127.0.0.1` only, needs a random one-time code and checks the `Host` header. It stops by itself when it's idle. Note text is escaped and never shown as HTML.
-- Results are marked as past notes, not instructions, and may be outdated.
+- The server listens on `127.0.0.1` only, needs a random one-time code and checks the `Host` header. It stops by itself when it's idle. The browser gets the code through a private file in the index folder, which is removed once the page has opened. Note text is escaped and never shown as HTML.
+- Results are marked as past notes, not instructions, and may be outdated. In `search` and `show`, every line from a note starts with `>`, and invisible characters are removed.
 
 **Limits.**
 
 - Node.js 18 or newer is needed.
 - A local server runs on `127.0.0.1` only while you use the page.
-- Passwords that are only letters, or very short, aren't recognised by the filter.
+- Passwords that are only letters, or shorter than four characters, aren't recognised by the filter. In a table, only a value in the cell right after its name is.
+- A file gives at most 5,000 notes. If it has more, you get a warning.
 - Network folders aren't supported. Mapped or synced drives can't be detected reliably.
 - Past chats aren't read yet. The index holds cards, lessons and decisions only.
 - The search matches words and the start of words, with Turkish letters handled. It doesn't search by meaning.

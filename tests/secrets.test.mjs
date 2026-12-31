@@ -59,6 +59,41 @@ test("unquoted values are found in settings, Markdown and addresses", () => {
   cleans("postgres://app:" + "pa-ss" + at + "db.example/x", "pa-ss", `postgres://app:${REDACTED}${at}db.example/x`);
 });
 
+test("Turkish endings and capitals, short passwords and more names are found", () => {
+  const value = "Abc12345";
+  for (const name of ["Veritabanı şifresi", "parolası", "Parolam", "Şifreniz", "şifreleri", "ŞİFRE", "ŞİFRESİ", "PAROLASI",
+    "ŞİFRESİ".normalize("NFD"), "Şifresi".normalize("NFD"), "SMTP_PASS", "pass", "Secret_Key_Base"]) {
+    cleans(`${name}: ${value}`, value, `${name}: ${REDACTED}`);
+  }
+  for (const name of ["DB_PASS", "SMTP_PASS", "SECRET_KEY_BASE"]) cleans(`${name}=${value}`, value, `${name}=${REDACTED}`);
+  for (const short of ["Kedi123", "a1b2", "4821"]) {
+    cleans("Şifre: " + short, short, "Şifre: " + REDACTED);
+    cleans(`"password": "${short}", "next": 1`, short, `"password": ${REDACTED}, "next": 1`);
+    cleans(`**Parola:** \x60${short}\x60 (test)`, short, `**Parola:** ${REDACTED} (test)`);
+  }
+});
+
+test("a password in the next cell of a table row is found", () => {
+  const value = "Abc12345";
+  cleans(`| Şifre | ${value} |`, value, `| Şifre | ${REDACTED} |`);
+  cleans(`> | **Veritabanı şifresi:** | \x60${value}\x60 | test |`, value, `> | **Veritabanı şifresi:** | ${REDACTED} | test |`);
+  cleans(`| app | password | Kedi123 | pass | ${value} |`, value, `| app | password | ${REDACTED} | pass | ${REDACTED} |`);
+  cleans("|parola|Ab\\|c1234|", "c1234", `|parola|${REDACTED}|`);
+});
+
+test("a password with an at sign is removed from an address as a whole", () => {
+  cleans(`postgres://app:P${at}ssw0rd99${at}db/x`, "ssw0rd99", `postgres://app:${REDACTED}${at}db/x`);
+  cleans(`see redis://:a${at}b${at}c${at}cache:6379/0 now`, "b" + at, `see redis://:${REDACTED}${at}cache:6379/0 now`);
+});
+
+test("more services' tokens are found without a name", () => {
+  const hook = "hooks.slack.com/services/" + "T0A1B2C3D/B0A1B2C3D/" + mixed(24);
+  for (const token of ["SG." + mixed(22) + "." + mixed(43), "GOCSPX-" + mixed(28), "pypi-" + "AgEIcHlwaS5vcmc" + mixed(80)]) {
+    cleans(`Use ${token} here`, token, `Use ${REDACTED} here`);
+  }
+  cleans(`Post to https://${hook}.`, hook, `Post to https://${REDACTED}.`);
+});
+
 test("private keys are removed as whole blocks", () => {
   for (const kind of ["", "RSA ", "OPENSSH ", "ENCRYPTED "]) {
     const key = [marker("BEGIN", kind), body, marker("END", kind)].join("\n");
@@ -90,6 +125,10 @@ test("ordinary notes stay as they are", () => {
     "task-management-for-everyone", "eyJ is how a web token starts", "a.b.c and 1.2.3", "http://127.0.0.1:8080/path",
     "https://example.com:443/a", "- 2026-12-31: Keep the public key next to the certificate.", "Bearer of good news",
     "-----BEGIN PUBLIC " + "KEY-----",
+    "Şifre: güçlü olmalı", "Şifresi: kasada duruyor", "Şifre: 8-12 karakter olmalı", "parola yöneticisi: KeyKey", "Parola: 3 ayda bir değişir",
+    "şifreleme: AES256 kullanılır", "compass: north", "compass: north12345", "bypass=version2024", "pass: all", "passes: 12345 of 12345",
+    "| Şifre | güçlü olmalı |", "| Password | 8-12 characters |", "| Compass | north1234 |", "echo $password | sha256sum | cut -c1-9",
+    "| Şifre |\n| Abc |", "pypi-publish-action-with-a-long-name", "see http://localhost:3000/a and mail me" + at + "home",
   ]) {
     assert.equal(redact(text), text);
     assert.equal(hasSecret(text), false, text);
@@ -102,13 +141,15 @@ test("hostile input finishes", () => {
   const fill = part => part.repeat(Math.ceil(size / part.length));
   for (const part of ["a", "1", " ", "\n", "=", "\"", "\\", "eyJ", "eyJ.", "_eyJ", "sk-", "a.", "password", "password=", "password=\"",
     "password=\\\"", "password='\"", "password ", "password: a", "token:\t", "://", "://a:", "bearer ", "authorization: basic ",
-    "xoxb-", "-----BEGIN ", marker("BEGIN"), marker("BEGIN") + "\n", marker("END")]) {
+    "xoxb-", "SG.", "SG.a", "GOCSPX-", "pypi-", "hooks.slack.com/services/", "pass", "pass=", "şifre", "şifreleri", "şifresi:", "parolas",
+    "|", "| ", "|\\", "|şifre", "| şifre | ", "| şifre | a", "|şifre|\\", "> ", "@", "://a:@", "://a:b@", "a@", "-----BEGIN ", marker("BEGIN"), marker("BEGIN") + "\n", marker("END")]) {
     const text = fill(part);
     assert.equal(typeof redact(text), "string");
   }
   const key = marker("BEGIN") + "\n";
   for (const text of [key + fill("\n"), key + fill(" ") + "x y", key + fill("A") + "!", "password" + fill(" ") + "x",
-    "password=" + fill("a"), "password=\"" + fill("a"), "-----BEGIN" + fill(" PRIVATE")]) {
+    "password=" + fill("a"), "password=\"" + fill("a"), "|şifre" + fill(" ") + "|", "|şifre|" + fill(" "), "|şifre|" + fill("\\"),
+    "|şifre|" + fill("a"), "://a:" + fill("@"), "://a:" + fill("a"), "SG." + fill("a"),"-----BEGIN" + fill(" PRIVATE")]) {
     assert.equal(typeof redact(text), "string");
   }
 });

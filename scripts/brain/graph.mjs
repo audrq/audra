@@ -58,13 +58,22 @@ function addReferences(notes, set) {
   const ids = new Map(notes.map(note => [note.id, note]));
   const sources = grouped(notes, note => note.sourceKey);
   const titles = grouped(notes, note => fold(note.title));
+  // Built once per file: comparing every link with every heading would freeze the server on a large file.
+  const headings = new Map();
+  const headingsOf = sourceKey => {
+    if (!headings.has(sourceKey)) {
+      const named = (sources.get(sourceKey) ?? [])
+        .flatMap(note => [...new Set([plain(note.title), plain(note.key)])].map(name => ({ name, note })));
+      headings.set(sourceKey, grouped(named, ({ name }) => name));
+    }
+    return headings.get(sourceKey);
+  };
   const targets = ({ id, title, sourceKey, anchor }) => {
     if (id !== undefined) return ids.has(id) ? [ids.get(id)] : [];
     if (title !== undefined) return titles.get(title) ?? [];
-    const inSource = sources.get(sourceKey) ?? [];
-    if (anchor === null) return inSource;
+    if (anchor === null) return sources.get(sourceKey) ?? [];
     const wanted = plain(anchor);
-    return wanted ? inSource.filter(note => plain(note.title) === wanted || plain(note.key) === wanted) : [];
+    return wanted ? (headingsOf(sourceKey).get(wanted) ?? []).map(({ note }) => note) : [];
   };
   for (const note of notes) {
     for (const ref of note.refs) {

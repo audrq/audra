@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADVISORS, APPS, MODES, brainSettings, dataDir, isEnabled, loadConfig, valid } from "../hooks/lib/config.mjs";
+import { windowsProgram } from "./programs.mjs";
 import { writeAtomic } from "./project-card.mjs";
 import { agyBin, claudeBin, claudeEnv, resolveExe, runCommand } from "./quota.mjs";
 
@@ -63,7 +64,7 @@ export async function readDeveloperMode({
   platform = process.platform, run = runCommand, env = process.env, timeoutMs = TIMEOUT_MS,
 } = {}) {
   if (platform !== "win32") return "not-applicable";
-  const reg = env.SystemRoot ? join(env.SystemRoot, "System32", "reg.exe") : "reg.exe";
+  const reg = windowsProgram("reg.exe", env);
   const query = key => run(reg, ["query", key, "/reg:64"], { env, timeoutMs });
   try {
     const result = await query(VERSION_KEY + "\\AppModelUnlock");

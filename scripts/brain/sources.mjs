@@ -7,9 +7,10 @@ import { REDACTED, redact } from "../secrets.mjs";
 import { fold } from "./text.mjs";
 
 // Raise a number when the notes made from that kind of file change.
-const PARSERS = { card: 1, lesson: 1, folder: 1 };
+const PARSERS = { card: 2, lesson: 2, folder: 2 };
 const MAX_BYTES = 1024 * 1024;
 const MAX_FILES = 20_000;
+const MAX_NOTES = 5_000;
 const MAX_TITLE = 80;
 
 const NETWORK = /^[\\/]{2}/;
@@ -502,8 +503,10 @@ function splitNotes(source, body) {
     const empty = decisions.length || source.type === "card" ? !hasContent(rest) : false;
     const unused = source.type === "card" && /^not stated\.?$/i.test(text);
     if (keep && !empty && !unused) parts.push({ type: source.type, title, text });
-    parts.push(...decisions.map(({ date, text: decision }) =>
-      ({ type: "decision", title: shortTitle(decision), text: decision, date })));
+    // Spreading a very long list into push would overflow the stack.
+    for (const { date, text: decision } of decisions) {
+      parts.push({ type: "decision", title: shortTitle(decision), text: decision, date });
+    }
   };
 
   if (isFolder && !sections.length) {
@@ -528,7 +531,10 @@ export async function parseSource(source, { projects = [] } = {}) {
   const named = source.kind === "card" ? null : namedProject(head);
   const project = source.project ?? (named ? projectId(named, projects) : source.fallback);
 
-  const notes = splitNotes(source, body).map(part => {
+  const parts = splitNotes(source, body);
+  const warnings = parts.length > MAX_NOTES
+    ? [`${source.label}: only the first ${MAX_NOTES} of ${parts.length} notes were read`] : [];
+  const notes = parts.slice(0, MAX_NOTES).map(part => {
     // Taking Markdown marks out of a title can complete a pattern.
     const title = redact(part.title);
     const lines = [{ text: title, code: false }, ...markCode(part.text)];
@@ -544,5 +550,5 @@ export async function parseSource(source, { projects = [] } = {}) {
       refs: findRefs(lines, source),
     };
   });
-  return { notes, cursor: null, warnings: [] };
+  return { notes, cursor: null, warnings };
 }

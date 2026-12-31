@@ -193,6 +193,20 @@ test("a code gives the token once", async t => {
   assert.equal((await exchange(other)).status, 200, "using one code leaves the other valid");
 });
 
+test("the caller learns which code was used, and a failure there doesn't matter", async t => {
+  const used = [];
+  const { post, exchange, errors } = await start(t, { onCodeUsed(code) {
+    used.push(code);
+    throw new Error("file in use");
+  } });
+  const { code } = (await post("/api/code")).json;
+  await exchange(code + "x");
+  assert.deepEqual(used, []);
+  assert.equal((await exchange(code)).status, 200);
+  assert.deepEqual(used, [code]);
+  assert.equal(errors.length, 1);
+});
+
 test("a code expires after 60 seconds", async t => {
   const { clock, post, exchange } = await start(t);
   const early = (await post("/api/code")).json.code;
@@ -341,7 +355,7 @@ test("another version can be seen, stopped and replaced", async t => {
   assert.equal(await askServer({ port: server.port, token: old.token }, "ping"), null);
 });
 
-test("something else on the saved port counts as no answer", async t => {
+test("a silent port is busy, while something else on it counts as no answer", async t => {
   const sockets = [];
   async function listen(server) {
     server.on("connection", socket => sockets.push(socket));
@@ -353,7 +367,9 @@ test("something else on the saved port counts as no answer", async t => {
     return { port: server.address().port, token: "old" };
   }
   const silent = await listen(net.createServer(socket => socket.on("error", () => {})));
-  assert.equal(await askServer(silent, "ping", { timeoutMs: 20 }), null);
+  await assert.rejects(askServer(silent, "ping", { timeoutMs: 20 }), { code: "SERVER_BUSY" });
+  const halfway = await listen(http.createServer((req, res) => res.write("{")));
+  await assert.rejects(askServer(halfway, "ping", { timeoutMs: 200 }), { code: "SERVER_BUSY" });
   const other = await listen(http.createServer((req, res) => res.end("<p>hello</p>")));
   assert.equal(await askServer(other, "ping"), null);
 });

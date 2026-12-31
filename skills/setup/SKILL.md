@@ -44,13 +44,16 @@ Ask one step at a time with the app's question tool, or as a short numbered list
    - Everything stays on this computer, and building the index uses no model quota.
    - Text that looks like a password or key is removed before it is stored, but the filter can miss some.
    - The index lies in the Audra data directory. If that folder is synced or backed up, the index goes along, so say so and tell the user not to share it.
+   - Programs that run as the same user can read the index. On Windows, if `AUDRA_HOME` is set to a folder outside the user profile, warn that other accounts on the computer may be able to read it there too.
    - Network folders aren't supported, and mapped or synced drives can't be detected reliably.
 
    If they say yes, ask for extra Markdown folders, which is optional. For each folder ask for an absolute local path, its type (`lesson` or `card`, `lesson` if they don't say) and, if it belongs to one project, that project's ID or name. The folder is read recursively. Skip this question if they have no such folder. Don't add a folder the user didn't name.
 
    Save it as `"brain": { "enabled": true, "folders": [{ "path": "<absolute path>", "type": "lesson", "project": "<project>" }] }`. `type` and `project` may be left out, and `folders` may be left out when there are none. `brain` accepts only `enabled` and `folders`. A list in `folders` replaces the saved one, so when adding a folder send the saved folders too. To turn the brain off, save `"brain": { "enabled": false }`, which keeps the folders. If the user changes something else, leave `brain` out of the answers so the saved settings stay. If the config already has `brain`, show its state and use it as the default.
 
-   Tell them how to open it afterwards: `/audra:brain` in Claude Code, or asking for the Audra brain skill by name in other apps.
+   If they turn the brain off, say after saving that the index stays on disk and that a running server may go on for a while. Offer to run `brain.mjs stop` and `brain.mjs delete`, with `node` from the same folder as the setup script. Both work while the brain is off. `delete` removes only the index, and only run it after a yes.
+
+   If they turn it on, tell them how to open it afterwards: `/audra:brain` in Claude Code, or asking for the Audra brain skill by name in other apps.
 
 ## Save
 

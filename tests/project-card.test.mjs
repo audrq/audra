@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -48,6 +49,22 @@ test("folders outside Git and repositories without commits are handled", t => {
   const empty = repo("empty", { commit: false });
   introduce(empty);
   assert.match(run("status", "--cwd", empty).stdout, /^current/);
+});
+
+test("a git program inside the project is never run", { skip: process.platform !== "win32" && "only Windows looks there" }, t => {
+  const { dir, env, repo, introduce } = projects(t);
+  // Claude Code sets this variable, which turns the search off and would hide the problem.
+  for (const key of Object.keys(env)) if (/^NoDefaultCurrentDirectoryInExePath$/i.test(key)) delete env[key];
+  const project = repo("app");
+  introduce(project);
+  // Any program that isn't git shows whether the planted one runs.
+  const other = path.join(process.env.SystemRoot, "System32", "where.exe");
+  for (const folder of [project, dir]) fs.copyFileSync(other, path.join(folder, "git.exe"));
+  for (const cwd of [project, dir]) {
+    const args = [path.join(root, "scripts", "project-card.mjs"), "status", "--cwd", project];
+    const result = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8" });
+    assert.match(result.stdout, /^current/, result.stderr);
+  }
 });
 
 test("a change between begin and save blocks the card and reverts nothing", t => {

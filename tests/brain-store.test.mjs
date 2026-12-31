@@ -248,6 +248,25 @@ test("repeated headings get their own IDs and keep them", async t => {
   assert.deepEqual(await byText(), { "b edited": before.b, c: before.c });
 });
 
+test("a gap in the numbers is filled, and thousands of equal headings finish", async t => {
+  const w = world(t);
+  const listed = async () => (await read(w.dir)).map(({ id }) => id);
+  w.set("lessons/a.md", ["a", "b", "c"].map(text => note("Fix", text)));
+  await w.update();
+  const [first] = await listed();
+  w.set("lessons/a.md", [note("Fix", "a"), note("Fix", "c"), note("Fix", "completely new"), note("Fix", "also new")]);
+  await w.update();
+  assert.deepEqual(await listed(), [first, first + "-3", first + "-2", first + "-4"]);
+
+  // Quadratic work would take minutes here.
+  const count = 100_000;
+  w.set("lessons/b.md", Array.from({ length: count }, (_, i) => note("a", String(i))));
+  await w.update();
+  const ids = await listed();
+  assert.equal(new Set(ids).size, count + 4);
+  assert.ok(ids.at(-1).endsWith("-" + count));
+});
+
 test("an unclear or weak match, or another type, gets a new ID", async t => {
   const w = world(t);
   const replaced = async (from, to) => {
@@ -635,7 +654,9 @@ test("only a stale lock is taken over", async t => {
 
   for (const [owner, age] of [
     [{ pid: child.pid, host: hostname() }, 0],
-    [{ pid: ended, host: hostname() + "-other" }, 0],
+    [{ pid: ended, host: hostname() + "-other", platform: process.platform }, 0],
+    // Windows and WSL can share a host name and this folder, but not their process IDs.
+    [{ pid: ended, host: hostname(), platform: "another" }, 0],
     ["", 0],
   ]) {
     writeLock(dir, owner, age);
@@ -643,8 +664,8 @@ test("only a stale lock is taken over", async t => {
     assert.ok(fs.existsSync(lockFile(dir)));
   }
   for (const [owner, age] of [
-    [{ pid: ended, host: hostname() }, 0],
-    [{ pid: child.pid, host: hostname() }, HOUR],
+    [{ pid: ended, host: hostname(), platform: process.platform }, 0],
+    [{ pid: child.pid, host: hostname(), platform: process.platform }, HOUR],
     [{ pid: ended, host: hostname() + "-other" }, HOUR],
     ["", HOUR],
   ]) {
@@ -699,7 +720,8 @@ test("deleting the index leaves only unknown files", async t => {
   w.set("lessons/a.md", [note("A", "a")]);
   await w.update();
   const source = sourceFile(w.dir, "lessons/a.md");
-  for (const file of [source + ".bad", source + ".42.tmp", ...["catalog.json.42.tmp", "server.json", "mine.txt"].map(name => path.join(w.dir, name))]) {
+  for (const file of [source + ".bad", source + ".42.tmp", ...["catalog.json.42.tmp", "server.json",
+    "open-0123456789abcdef.html", "open-0123456789abcdef.html.42.tmp", "mine.txt"].map(name => path.join(w.dir, name))]) {
     fs.writeFileSync(file, "x");
   }
   fs.writeFileSync(path.join(sourcesDir(w.dir), "mine.md"), "x");
