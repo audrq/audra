@@ -7,22 +7,25 @@ import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "nod
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { brainSettings, dataDir, loadConfig } from "../hooks/lib/config.mjs";
+import { brainSettings, dataDir, folderProblem, loadConfig } from "../hooks/lib/config.mjs";
 import { buildGraph } from "./brain/graph.mjs";
 import { search } from "./brain/search.mjs";
-import { askServer, pageUrl, startServer } from "./brain/server.mjs";
+import { MAX_ADDED, MAX_FOUND, askServer, eventQuery, pageUrl, startServer } from "./brain/server.mjs";
 import { listSources, parseSource } from "./brain/sources.mjs";
-import { deleteIndex, openStore, withLock } from "./brain/store.mjs";
+import { deleteIndex, loadJoined, openStore, withLock, writeJoined } from "./brain/store.mjs";
 import { fold } from "./brain/text.mjs";
 import { SAFE_DIR, windowsProgram } from "./programs.mjs";
-import { writeAtomic } from "./project-card.mjs";
+import { findProject, writeAtomic } from "./project-card.mjs";
+import { redact } from "./secrets.mjs";
 
-const TYPES = ["card", "lesson", "decision", "session"];
+const TYPES = ["card", "lesson", "decision", "session", "memory"];
 const MAX_LIMIT = 100;
 const USAGE = `Usage:
   node brain.mjs build [--full]
   node brain.mjs search --query <text> [--project <ID or name>] [--type <type>] [--limit <1-${MAX_LIMIT}>] [--json]
   node brain.mjs show --id <note ID>
+  node brain.mjs join --cwd <dir> [--memory <dir>]
+  node brain.mjs live
   node brain.mjs serve [--no-open] [--foreground]
   node brain.mjs stop
   node brain.mjs status
@@ -34,6 +37,8 @@ const COMMANDS = {
   build: { flags: ["full"], run: runBuild },
   search: { required: ["query"], optional: ["project", "type", "limit"], flags: ["json"], run: runSearch },
   show: { required: ["id"], run: runShow },
+  join: { required: ["cwd"], optional: ["memory"], run: runJoin },
+  live: { run: runLive },
   serve: { flags: ["no-open", "foreground"], run: runServe },
   stop: { worksOff: true, run: runStop },
   status: { run: runStatus },
@@ -50,6 +55,8 @@ const POLL_MS = 50;
 const START_MS = 20_000;
 const STOP_MS = 5_000;
 const OPEN_MS = 3_000;
+const LOCK_MS = 30_000;
+const EVENT_MS = 300;
 
 class BrainError extends Error {
   constructor(message, code = 1) {
@@ -102,19 +109,55 @@ const details = ({ type, project, date, source, tags }) =>
 
 // Index
 
+/** Memory notes stay in the index until the next build, so reading leaves them out while memories are off. */
+function readable(store, memories) {
+  if (memories) return store;
+  const allowed = note => note?.type !== "memory";
+  return {
+    // Another revision, so that the server doesn't answer with a graph it built with the memories.
+    get revision() { return store.revision + "-without-memories"; },
+    get warnings() { return store.warnings; },
+    projects: () => store.projects(),
+    async *notes() {
+      for await (const note of store.notes()) if (allowed(note)) yield note;
+    },
+    async note(id) {
+      const note = await store.note(id);
+      return allowed(note) ? note : null;
+    },
+  };
+}
+
 /** Expects the caller to hold the lock. */
-async function updateIndex({ dir, folders, full = false }) {
-  const listing = await listSources({ dir, folders });
+async function updateIndex({ dir, folders, grow, memories, full = false }) {
+  const list = grow || memories ? await loadJoined(indexDir(dir)) : { projects: [], warnings: [] };
+  // The IDs and names of the cards pass the same filter.
+  const joined = list.projects.map(({ id, name, memory }) => ({ id: redact(id), name: redact(name), memory }));
+  const listing = await listSources({ dir, folders, joined, grow, memories });
   const store = await openStore(indexDir(dir));
-  const parse = (source, cursor) => parseSource(source, { projects: listing.projects, cursor });
+  const members = grow ? new Set(joined.map(({ id }) => id)) : null;
+  const parse = (source, cursor) => parseSource(source, { projects: listing.projects, joined: members, cursor });
   const result = await store.update(listing, parse, { full });
-  return { ...result, store, warnings: unique([...listing.warnings, ...result.warnings]) };
+  return { ...result, store, warnings: unique([...list.warnings, ...listing.warnings, ...result.warnings]) };
 }
 
 /** Brings the index up to date. Returns the counts of source files, the warnings and the open store. */
-export function build({ dir = dataDir(), folders = [], full = false } = {}) {
+export function build({ dir = dataDir(), folders = [], grow = false, memories = false, full = false } = {}) {
   const root = resolve(dir);
-  return withLock(indexDir(root), () => updateIndex({ dir: root, folders, full }));
+  return withLock(indexDir(root), () => updateIndex({ dir: root, folders, grow, memories, full }));
+}
+
+/** Like withLock, but gives another process time to finish. */
+async function waitForLock(root, fn) {
+  const end = performance.now() + LOCK_MS;
+  for (;;) {
+    try {
+      return await withLock(root, fn);
+    } catch (error) {
+      if (error.code !== "LOCKED" || performance.now() > end) throw error;
+      await sleep(POLL_MS);
+    }
+  }
 }
 
 async function collectNotes(store) {
@@ -158,12 +201,20 @@ function projectId(store, wanted) {
 }
 
 async function runSearch(context, { query, project, type, limit, json }) {
-  const { store, warnings } = await freshStore(context);
+  const fresh = await freshStore(context);
+  const store = readable(fresh.store, context.memories);
+  const { warnings } = fresh;
   const found = await search(store, query, { project: projectId(store, project), type, limit });
-  const allWarnings = unique([...warnings, ...found.warnings]);
-  if (json) return context.out(safeJson({ notice: NOTICE, ...found, warnings: allWarnings }));
+  const results = found.results.slice(0, MAX_FOUND).map(({ id }) => id);
+  const told = tellServer(context, { kind: "search", query: eventQuery(query), results, total: found.total });
+  printFound(context, { found, warnings: unique([...warnings, ...found.warnings]), json });
+  await told;
+}
 
-  printWarnings(context, allWarnings);
+function printFound(context, { found, warnings, json }) {
+  if (json) return context.out(safeJson({ notice: NOTICE, ...found, warnings }));
+
+  printWarnings(context, warnings);
   context.out(TEXT_NOTICE + "\n");
   if (!found.total) return context.out("No notes match.");
   context.out(`${found.results.length} of ${found.total} matching notes`);
@@ -174,11 +225,49 @@ async function runSearch(context, { query, project, type, limit, json }) {
 }
 
 async function runShow(context, { id }) {
-  const store = await openStore(indexDir(context.dir));
+  const store = readable(await openStore(indexDir(context.dir)), context.memories);
   const note = await store.note(id);
   printWarnings(context, store.warnings);
   if (!note) throw new BrainError("No note has that ID.", 5);
+  const told = tellServer(context, { kind: "show", id: note.id });
   context.out([TEXT_NOTICE, "", "ID: " + note.id, quoted(oneLine(note.title)), quoted(details(note)), ">", quoted(note.text)].join("\n"));
+  await told;
+}
+
+/** Adds the Git project of a folder to the brain, with the folder of its Claude Code memories if those are on. */
+async function runJoin(context, { cwd, memory }) {
+  let project;
+  try {
+    project = findProject(resolve(cwd));
+  } catch {
+    // Git's own message holds paths.
+    throw new BrainError("The Git project of that folder couldn't be read, so it can't join the brain.");
+  }
+  if (!project) throw new BrainError("That folder isn't in a Git project, so it can't join the brain.", 2);
+  const { id } = project;
+  const name = redact(project.name);
+  const given = context.memories && memory ? memory : null;
+  const problem = given && folderProblem({ path: given });
+  if (problem) throw usageError("--memory " + problem);
+  const memoryDir = given && resolve(given);
+
+  const root = indexDir(context.dir);
+  const joining = await waitForLock(root, async () => {
+    const list = await loadJoined(root);
+    printWarnings(context, list.warnings);
+    const old = list.projects.find(entry => entry.id === id);
+    if (old && (!memoryDir || old.memory === memoryDir)) return null;
+    const before = new Set((await collectNotes(await openStore(root))).map(note => note.id));
+    writeJoined(root, [...list.projects.filter(entry => entry !== old), { id, name, memory: memoryDir }]);
+    const { store, warnings } = await updateIndex(context);
+    printWarnings(context, warnings);
+    const now = (await collectNotes(store)).map(note => note.id);
+    return { added: now.filter(noteId => !before.has(noteId)), total: now.length };
+  });
+  if (!joining) return context.out(`${name} is already part of the brain.`);
+  const { added, total } = joining;
+  context.out(`${name} is part of the brain. Notes: ${added.length} added, ${total} in total.`);
+  await tellServer(context, { kind: "grow", project: name, added: added.slice(0, MAX_ADDED), total });
 }
 
 async function runStatus(context) {
@@ -208,7 +297,7 @@ async function runDelete({ dir, out }) {
     await stopServer(root);
     await deleteIndex(root);
   });
-  out("The index was deleted. Cards, lessons and settings were left alone.\nWhile the brain is on, the next build, search or serve creates it again.");
+  out("The index was deleted, with the list of joined projects. Cards, lessons and settings were left alone.\nWhile the brain is on, the next build, search or serve creates it again.");
 }
 
 // Server
@@ -268,6 +357,27 @@ async function findServer(root) {
   return typeof answer?.version === "string" ? { ...server, version: answer.version } : null;
 }
 
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+/** Shows the pages of a running server what a command does. Never fails, and costs nothing without a server. */
+async function tellServer({ dir }, event) {
+  const server = readServer(indexDir(dir));
+  // Windows takes long to refuse a connection, so don't even ask if the process is gone.
+  if (!Number.isInteger(server?.pid) || !isAlive(server.pid)) return;
+  try {
+    await askServer(server, "event", { body: event, timeoutMs: EVENT_MS });
+  } catch {
+    // The page misses one event.
+  }
+}
+
 /** Resolves to false if no server was running. */
 async function stopServer(root) {
   const server = readServer(root);
@@ -283,12 +393,13 @@ async function stopServer(root) {
 function serverData({ dir }, whenOff) {
   let partial = false;
   let attempt = 0;
-  const open = () => {
-    if (!readSettings(dir).enabled) {
+  const open = async () => {
+    const { enabled, memories } = readSettings(dir);
+    if (!enabled) {
       whenOff();
       throw new BrainError("The brain was turned off.", 5);
     }
-    return openStore(indexDir(dir));
+    return readable(await openStore(indexDir(dir)), memories);
   };
   return {
     async revision() {
@@ -399,15 +510,20 @@ function openInBrowser(page) {
   });
 }
 
-async function showPage(context, server, noOpen) {
+async function newCode(server) {
   const answer = await askServer(server, "code");
   if (typeof answer?.code !== "string" || !/^[\w-]+$/.test(answer.code)) throw new BrainError("The server doesn't answer.");
+  return answer.code;
+}
+
+async function showPage(context, server, noOpen) {
+  const code = await newCode(server);
   // The code is printed only if someone has to open the address by hand.
-  if (!noOpen && await openPage(context, server.port, answer.code)) {
+  if (!noOpen && await openPage(context, server.port, code)) {
     context.out(`The brain is open in your browser: ${pageAddress(server)}`);
     context.out("If no page appeared, run serve --no-open and open the address it prints.");
   } else {
-    context.out(`Open this address within 60 seconds. It works once:\n${pageUrl(server.port, answer.code)}`);
+    context.out(`Open this address within 60 seconds. It works once:\n${pageUrl(server.port, code)}`);
   }
 }
 
@@ -442,6 +558,21 @@ async function runServe(context, { "no-open": noOpen, foreground }) {
     throw error;
   }
   await server.finished;
+}
+
+/** Prints one line for an agent that can open the page in its app's own browser pane. */
+async function runLive(context) {
+  const root = indexDir(context.dir);
+  const isWatched = async server => (await askServer(server, "watching"))?.watching === true;
+  const running = await findServer(root);
+  if (running?.version === appVersion() && await isWatched(running)) return context.out("ALREADY OPEN");
+  // The project may be joining in the background right now.
+  const server = await waitForLock(root, async () => {
+    const { warnings } = await updateIndex(context);
+    printWarnings(context, warnings);
+    return ensureServer(context, false);
+  });
+  context.out(await isWatched(server) ? "ALREADY OPEN" : "OPEN " + pageUrl(server.port, await newCode(server)));
 }
 
 async function runStop({ dir, out }) {
@@ -512,11 +643,12 @@ export async function main(argv = process.argv.slice(2), {
     }
     const { spec, args } = parseArgs(argv);
     const dir = resolve(dataDir(env));
-    const context = { dir, env, out, err, openBrowser, folders: [] };
+    const context = { dir, env, out, err, openBrowser, folders: [], grow: false, memories: false };
     if (!spec.worksOff) {
       const settings = readSettings(dir);
       requireOn(settings);
-      context.folders = settings.folders;
+      const { folders, grow, memories } = settings;
+      Object.assign(context, { folders, grow, memories });
     }
     await spec.run(context, args);
     return 0;

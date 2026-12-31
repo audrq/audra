@@ -132,7 +132,9 @@
     let lastSelected = null;
     let lastFocus = null;
 
-    for (const cluster of model.clusters) {
+    let named = [];
+
+    function addButton(cluster) {
       const button = el("button", "name", cluster.name);
       button.type = "button";
       button.style.color = rgba(mix(cluster.color, WHITE, 0.5), 1);
@@ -141,8 +143,18 @@
       button.addEventListener("click", () => onChoose(cluster));
       cluster.button = button;
       cluster.nameLight = 0;
+      cluster.shown = cluster.box = null;
+      holder.append(button);
+      cluster.nameWidth = button.offsetWidth;
     }
-    holder.replaceChildren(...model.clusters.map(cluster => cluster.button));
+
+    // Adds and removes only what has changed, so the keyboard focus stays where it is.
+    function sync() {
+      for (const cluster of named) if (!model.clusters.includes(cluster)) cluster.button.remove();
+      for (const cluster of model.clusters) if (!named.includes(cluster)) addButton(cluster);
+      named = model.clusters.slice();
+    }
+    sync();
 
     // After a change of the window size, and so perhaps of the text size.
     function measure() {
@@ -254,7 +266,10 @@
     const at = (x, y) => model.clusters.find(({ shown: b, visibleLight }) => b && visibleLight
       && x >= b.x - 8 && x <= b.x + b.w + 8 && y >= b.y - GAP && y <= b.y + b.h + GAP);
 
-    return { measure, refit, draw, at };
+    // Every place that a name or the interface takes.
+    const taken = () => [...blocked, ...model.clusters.filter(cluster => cluster.shown && cluster.visibleLight).map(cluster => cluster.shown)];
+
+    return { measure, refit, draw, at, sync, taken };
   }
 
   Brain.names = { arrange, create };

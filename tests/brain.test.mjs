@@ -144,6 +144,7 @@ test("wrong arguments exit with 2 and write nothing", async t => {
     ["search", "--query", "  "], ["search", "--query", "x", "--limit", "0"], ["search", "--query", "x", "--limit", "101"],
     ["search", "--query", "x", "--limit", "1.5"], ["search", "--query", "x", "--type", "note"],
     ["search", "--query", "x", "--project", "--json"], ["show"], ["delete", "--full"],
+    ["join"], ["join", "--cwd"], ["live", "--no-open"],
   ]) {
     const { code, err, out } = await call(...args);
     assert.equal(code, 2, args.join(" "));
@@ -160,7 +161,8 @@ test("wrong arguments exit with 2 and write nothing", async t => {
 test("with the brain off nothing is written and the message says how to turn it on", async t => {
   const { call, configure, file, write } = setup(t, { enabled: false });
   const expectOff = async pattern => {
-    for (const args of [["build"], ["search", "--query", "x"], ["show", "--id", "x"], ["serve"], ["status"], ["run-server"]]) {
+    for (const args of [["build"], ["search", "--query", "x"], ["show", "--id", "x"], ["serve"], ["live"],
+      ["join", "--cwd", root], ["status"], ["run-server"]]) {
       const { code, out, err, opened } = await call(...args);
       assert.equal(code, 5, args[0]);
       assert.equal(out, "");

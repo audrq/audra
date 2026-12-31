@@ -32,6 +32,12 @@
   }
   const spread = random => random() + random() + random() - 1.5;
 
+  // Shortens a text without cutting a character in half.
+  function cut(text, most) {
+    const letters = [...text];
+    return letters.length > most ? letters.slice(0, most - 1).join("").trimEnd() + "…" : text;
+  }
+
   const byId = id => document.getElementById(id);
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -40,5 +46,5 @@
     return node;
   }
 
-  Brain.base = { TAU, WHITE, clamp, mix, rgba, ramp, hash, randomFrom, spread, byId, el };
+  Brain.base = { TAU, WHITE, clamp, mix, rgba, ramp, hash, randomFrom, spread, cut, byId, el };
 })(globalThis.Brain ??= {});

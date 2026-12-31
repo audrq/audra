@@ -20,6 +20,7 @@
       <button id="scope" type="button" hidden></button>
       <input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results" maxlength="500"
         autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-label="search" data-placeholder="search">
+      <span id="count"></span>
       <kbd id="slash" aria-hidden="true">/</kbd>
       <button id="clear" type="button" data-text="clear" hidden></button>
     </div>
@@ -37,6 +38,8 @@
       <button id="reset" type="button" data-text="reset"></button>
     </div>
   </footer>
+
+  <p id="live" role="status" aria-live="polite"></p>
 
   <aside id="panel" aria-labelledby="note-title" hidden>
     <button id="close" type="button" data-text="close"></button>
@@ -59,6 +62,7 @@
   <script src="strings.js"></script>
   <script src="layout.js"></script>
   <script src="model.js"></script>
+  <script src="growth.js"></script>
   <script src="pacer.js"></script>
   <script src="connection.js"></script>
   <script src="sprites.js"></script>
@@ -69,6 +73,7 @@
   <script src="finder.js"></script>
   <script src="panel.js"></script>
   <script src="pointer.js"></script>
+  <script src="live.js"></script>
   <script src="galaxy.js"></script>
 </body>
 </html>

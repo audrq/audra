@@ -101,8 +101,17 @@
     // A new start can't help an expired code, a stopped server or an empty brain.
     byId("notice-reload").hidden = !["slow", "failed"].includes(kind);
     notice.classList.toggle("small", small);
+    // An empty brain is no problem to report: only a sentence in the sky.
+    notice.classList.toggle("bare", kind === "empty");
+    notice.classList.remove("gone");
     notice.hidden = !title;
   }
 
-  Brain.panel = { create, showNotice };
+  // Lets the sentence of the empty brain fade before it goes.
+  function fadeNotice(t) {
+    byId("notice").classList.add("gone");
+    setTimeout(() => showNotice(t, null), 700);
+  }
+
+  Brain.panel = { create, showNotice, fadeNotice };
 })(globalThis.Brain ??= {});

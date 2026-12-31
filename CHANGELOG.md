@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+- Setup now starts by itself in chat. In Claude Code, the first message after installing brings it up, with no command to type. It asks one plain question at a time, says what it recommends and skips what it can find out itself. "Not now" is remembered. In other apps, write "Set up Audra".
+- The brain can now start empty and grow. The first message in a Git project adds that project's notes in the background. Setup suggests this for a new brain; a brain you already use stays as it is unless you agree.
+- The brain is live. While its page is open, searches, opened notes and new notes light up as they happen. The new `live` command lets an agent open the page in the app's own browser pane. `join` adds a project by hand, for apps without hooks.
+- The brain can read Claude Code's memory notes of the projects in it. This is off until you say yes.
+- Setup no longer mentions Windows Developer Mode, because nothing in Audra needs it.
+- Upgrading? Your settings still work. Run `/audra:setup` to try the growing brain.
+
 ## 0.10.0
 
 - Added the brain: a local memory that shows your project cards, lessons and decisions as a galaxy of linked notes and lets you search them. It is off until you turn it on in setup. Everything stays on your computer, and building the index uses no model quota.

@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { redact } from "../secrets.mjs";
 
 const ADDRESS = "127.0.0.1";
 const PAGE_DIR = fileURLToPath(new URL("../../brain/", import.meta.url));
@@ -14,6 +15,18 @@ const STOP_GRACE_MS = 2_000;
 const ANSWER_MS = 10_000;
 const MAX_BODY_BYTES = 1_024;
 const MAX_PARAM_CHARS = 500;
+
+const MAX_EVENT_BYTES = 32 * 1_024;
+const MAX_EVENTS = 100;
+const MAX_WAITING = 20;
+const WAIT_MS = 25_000;
+// A page asks again right after each answer, so a longer silence means that nobody is watching.
+const WATCH_MS = 40_000;
+const MAX_QUERY_CHARS = 200;
+const MAX_NAME_CHARS = 200;
+export const MAX_FOUND = 20;
+export const MAX_ADDED = 500;
+const NOTE_ID = /^(?:card|lesson|decision|session|memory)_[\da-f]{12}(?:-\d{1,9})?$/;
 
 const JSON_TYPE = "application/json; charset=utf-8";
 const PAGE_TYPES = {
@@ -93,19 +106,93 @@ function cachedGraph(data) {
   };
 }
 
-async function readJson(req) {
+/** What the page shows of a query: without secrets and not too long. */
+export const eventQuery = text => redact(text).slice(0, MAX_QUERY_CHARS).replace(/[\ud800-\udbff]$/, "");
+
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
+const isId = value => typeof value === "string" && NOTE_ID.test(value);
+const areIds = (value, max) => Array.isArray(value) && value.length <= max && value.every(isId);
+const isText = (value, max) => typeof value === "string" && value.trim() !== "" && value.length <= max;
+const EVENTS = {
+  search: { query: value => isText(value, MAX_PARAM_CHARS), results: value => areIds(value, MAX_FOUND), total: isCount },
+  show: { id: isId },
+  grow: { project: value => value === null || isText(value, MAX_NAME_CHARS), added: value => areIds(value, MAX_ADDED), total: isCount },
+};
+
+/** The event with exactly the fields of its kind. */
+function checkEvent(value) {
+  const kind = typeof value?.kind === "string" && Object.hasOwn(EVENTS, value.kind) ? value.kind : null;
+  if (!kind) throw new HttpError(400, "unknown event");
+  const fields = Object.entries(EVENTS[kind]);
+  if (Object.keys(value).length !== fields.length + 1 || !fields.every(([name, isValid]) => isValid(value[name]))) {
+    throw new HttpError(400, "invalid event");
+  }
+  const event = { kind, ...Object.fromEntries(fields.map(([name]) => [name, value[name]])) };
+  if (kind === "search") event.query = eventQuery(event.query);
+  return event;
+}
+
+/** Keeps the last events and lets pages wait for the next one. */
+function eventLog({ now, setTimer, clearTimer }) {
+  const kept = [];
+  const waiting = new Set();
+  let last = 0;
+  let askedAt = -Infinity;
+  let closed = false;
+  const release = () => { for (const done of [...waiting]) done(); };
+  const answer = after => {
+    if (after === undefined) return { last, events: [] };
+    if (after > last || after < last - kept.length) return { last, events: [], reset: true };
+    return { last, events: kept.filter(({ seq }) => seq > after) };
+  };
+  return {
+    get closed() { return closed; },
+    add(event) {
+      kept.push({ seq: ++last, ...event });
+      if (kept.length > MAX_EVENTS) kept.shift();
+      release();
+    },
+    async next(after, res) {
+      askedAt = now();
+      const ready = answer(after);
+      if (after === undefined || ready.reset || ready.events.length || closed) return ready;
+      if (waiting.size >= MAX_WAITING) throw new HttpError(503, "too many waiting requests");
+      await new Promise(resolve => {
+        const done = () => {
+          waiting.delete(done);
+          clearTimer(timer);
+          res.off("close", done);
+          askedAt = now();
+          resolve();
+        };
+        const timer = setTimer(done, WAIT_MS);
+        waiting.add(done);
+        res.once("close", done);
+      });
+      return answer(after);
+    },
+    watching: () => waiting.size > 0 || now() - askedAt < WATCH_MS,
+    /** Answers all waiting pages, so that they don't hold up a stop. */
+    close() {
+      closed = true;
+      release();
+    },
+  };
+}
+
+async function readJson(req, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   try {
     for await (const chunk of req) {
       size += chunk.length;
       // Leaving the loop early would close the socket before the answer, so read on without keeping it.
-      if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+      if (size <= maxBytes) chunks.push(chunk);
     }
   } catch {
     throw new HttpError(400, "incomplete request");
   }
-  if (size > MAX_BODY_BYTES) throw new HttpError(413, "request too large");
+  if (size > maxBytes) throw new HttpError(413, "request too large");
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
@@ -120,7 +207,13 @@ function param(params, name, required = false) {
   return value;
 }
 
-function apiRoutes({ data, version, token, codes, touch, stop, onCodeUsed, onError }) {
+function sequence(params) {
+  const after = param(params, "after");
+  if (after !== undefined && !/^\d{1,15}$/.test(after)) throw new HttpError(400, "after must be a number");
+  return after === undefined ? undefined : Number(after);
+}
+
+function apiRoutes({ data, version, token, codes, events, touch, stop, onCodeUsed, onError }) {
   const graph = cachedGraph(data);
   const json = value => ({ body: JSON.stringify(value) });
   return new Map([
@@ -145,6 +238,15 @@ function apiRoutes({ data, version, token, codes, touch, stop, onCodeUsed, onErr
       const query = param(params, "q", true);
       return json(await data.search(query, { project: param(params, "project"), type: param(params, "type") }));
     } }],
+    ["/api/events", { method: "GET", async run({ params, res }) {
+      const answer = json(await events.next(sequence(params), res));
+      return events.closed ? { ...answer, headers: { Connection: "close" } } : answer;
+    } }],
+    ["/api/event", { method: "POST", async run({ req }) {
+      events.add(checkEvent(await readJson(req, MAX_EVENT_BYTES)));
+      return json({ added: true });
+    } }],
+    ["/api/watching", { method: "GET", run: () => json({ watching: events.watching() }) }],
     ["/api/ping", { method: "GET", run: () => json({ version }) }],
     ["/api/code", { method: "POST", run: () => json({ code: codes.create() }) }],
     ["/api/stop", { method: "POST", run({ res }) {
@@ -211,6 +313,7 @@ export async function startServer({
   const token = randomBytes(32).toString("base64url");
   const server = createServer();
   const closed = new Promise(resolve => server.once("close", resolve));
+  const events = eventLog({ now, setTimer, clearTimer });
   let idleTimer;
   let stopping = false;
 
@@ -218,6 +321,7 @@ export async function startServer({
     if (!stopping) {
       stopping = true;
       clearTimer(idleTimer);
+      events.close();
       // Let running answers finish, but don't let a stuck connection keep the process alive.
       const graceTimer = setTimer(() => server.closeAllConnections(), STOP_GRACE_MS);
       server.once("close", () => clearTimer(graceTimer));
@@ -234,7 +338,7 @@ export async function startServer({
 
   const routes = new Map([
     ...pageRoutes(pageDir),
-    ...apiRoutes({ data, version, token, codes: oneTimeCodes(now), touch, stop, onCodeUsed, onError }),
+    ...apiRoutes({ data, version, token, codes: oneTimeCodes(now), events, touch, stop, onCodeUsed, onError }),
   ]);
   const port = await listen(server);
   server.on("request", requestHandler({ routes, host: `${ADDRESS}:${port}`, token, touch, onError }));
@@ -244,12 +348,12 @@ export async function startServer({
 
 export const pageUrl = (port, code) => `http://${ADDRESS}:${port}/#${code}`;
 
-const ACTIONS = { ping: "GET", code: "POST", stop: "POST" };
+const ACTIONS = { ping: "GET", watching: "GET", code: "POST", event: "POST", stop: "POST" };
 
-// Lets another process use a running server: action is "ping", "code" or "stop".
+// Lets another process use a running server: action is a key of ACTIONS, and "event" needs the event as body.
 // Resolves to the answer, or to null if this server isn't there (anymore): the port is closed or something else answers.
 // Rejects with code "SERVER_BUSY" if that stays unclear, because the server may still be running.
-export function askServer({ port, token }, action, { timeoutMs = ANSWER_MS } = {}) {
+export function askServer({ port, token }, action, { timeoutMs = ANSWER_MS, body } = {}) {
   return new Promise((resolve, reject) => {
     const failed = error => {
       // Codes with HPE come from the HTTP parser, so whatever answers there isn't a web server.
@@ -270,6 +374,6 @@ export function askServer({ port, token }, action, { timeoutMs = ANSWER_MS } = {
       }
     });
     req.on("error", failed);
-    req.end();
+    req.end(body && JSON.stringify(body));
   });
 }

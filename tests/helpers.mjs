@@ -27,6 +27,8 @@ export function fixture(t) {
   const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, AUDRA_HOME: "", AUDRA_STATE: state };
   // The tests may run inside one of the apps where the hooks stay silent.
   for (const key of Object.keys(env)) if (OTHER_APP_VARS.includes(key.toUpperCase())) delete env[key];
+  // The setup hook is silent in a non-interactive run, and the tests may be inside one.
+  delete env.CLAUDE_CODE_ENTRYPOINT;
   fs.mkdirSync(home);
 
   function configure(values = {}) {

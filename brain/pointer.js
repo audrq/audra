@@ -131,7 +131,7 @@
       KEYS[event.key]();
     });
 
-    return { placeTip };
+    return { placeTip, leave: () => hover(null) };
   }
 
   Brain.pointer = { create };

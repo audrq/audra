@@ -10,8 +10,6 @@ A quick file search and a security review need different levels of attention. Au
 
 You need Claude Code, Codex, Antigravity or one of the [other apps](#cursor-grok-build) below, and Node.js 18 or newer on your PATH. There are no package dependencies. Project cards also need Git 2.31 or newer.
 
-**On Windows**, consider Developer Mode before you start. It lets programs create symbolic links without administrator rights, which some Git projects and developer tools need. Audra works without it. To turn it on, open Settings, search for "Developer settings" and switch on Developer Mode. It loosens a Windows safeguard, so the choice is yours. Audra only tells you whether it's on.
-
 ### Claude Code
 
 Run these commands in Claude Code.
@@ -19,14 +17,13 @@ Run these commands in Claude Code.
 ```text
 /plugin marketplace add audrq/audra-skills
 /plugin install audra@audra
-/audra:setup
 ```
 
-If the skill hasn't appeared yet, run `/reload-plugins` and try setup again.
+Then just send a message. Setup starts by itself in the chat, in plain words, and takes about two minutes. If you asked for something, it first checks whether to set up now or later. If nothing happens, run `/reload-plugins` and send another message. You can also run `/audra:setup` any time.
 
 ### Codex
 
-Run these commands in your terminal. Then start a new Codex session and ask it to run the Audra setup skill.
+Run these commands in your terminal. Then start a new Codex session and type "Set up Audra".
 
 ```sh
 codex plugin marketplace add audrq/audra-skills
@@ -35,7 +32,7 @@ codex plugin add audra@audra
 
 ### Antigravity
 
-Clone the repository and install that folder. Then start a new session and ask it to run the Audra setup skill.
+Clone the repository and install that folder. Then start a new session and type "Set up Audra".
 
 ```sh
 git clone https://github.com/audrq/audra-skills audra
@@ -52,11 +49,11 @@ Clone the repository into the local plugin folder. It has to be a real folder, s
 git clone https://github.com/audrq/audra-skills "$HOME/.cursor/plugins/local/audra"
 ```
 
-Then run "Developer: Reload Window" and check **Customize**. Start setup from `/`. Enterprise admins may block local plugins. The `grok` terminal app also reads Claude Code plugins, so it may pick up an Audra installed there.
+Then run "Developer: Reload Window" and check **Customize**. Type "Set up Audra", or start setup from `/`. Enterprise admins may block local plugins. The `grok` terminal app also reads Claude Code plugins, so it may pick up an Audra installed there.
 
 ### GitHub Copilot CLI
 
-**Not tried yet.** Run these commands in your terminal, then ask Copilot to run the Audra setup skill.
+**Not tried yet.** Run these commands in your terminal, then type "Set up Audra" in Copilot.
 
 ```sh
 copilot plugin marketplace add audrq/audra-skills
@@ -71,7 +68,7 @@ copilot plugin install audra@audra
 git clone https://github.com/audrq/audra-skills "$HOME/audra"
 ```
 
-Add its skill folder to the `skills` array in `opencode.json`, then ask for the Audra setup skill. Keep the `~`, since relative paths there start from the working directory.
+Add its skill folder to the `skills` array in `opencode.json`, then type "Set up Audra". Keep the `~`, since relative paths there start from the working directory.
 
 ```json
 { "skills": ["~/audra/skills"] }
@@ -83,14 +80,13 @@ Add its skill folder to the `skills` array in `opencode.json`, then ask for the 
 
 ## Setup
 
-Setup checks CLI versions and, on Windows, Developer Mode. Then it asks one step at a time.
+In Claude Code, setup starts by itself at your first message. In other apps, type "Set up Audra". It looks at your app and installed tools, then asks one plain question at a time with a recommendation, and skips what doesn't apply. Say "not now" and it stops offering; write "Set up Audra" when you're ready. Without an answer it asks in three sessions at most. It doesn't ask in non-interactive runs.
 
-1. **App.** Claude Code, Codex, Antigravity, Cursor (Grok Build), GitHub Copilot CLI, OpenCode or another app.
-2. **Way of working.** With `single`, the session does all the work itself. With `subagents`, work goes to subagents and your other tools.
-3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
-4. **Advisor.** Claude, Codex, Gemini or the app's own main session. The advisor reviews the plan and does the final check.
-5. **Checks.** The six checks below in Claude Code. The other apps ask only about project cards.
-6. **Brain.** Whether to turn on the [brain](#the-brain), which is off by default, and optional extra Markdown folders. All apps ask this.
+1. **Way of working.** With `single`, the session does all the work itself. With `subagents`, work goes to subagents and your other tools.
+2. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
+3. **Advisor.** Claude, Codex, Gemini or the app's own main session. The advisor reviews the plan and does the final check. Working alone skips this and the question above.
+4. **Checks.** One question turns on all six checks below in Claude Code, or you pick them one by one. The other apps ask only about project cards.
+5. **Brain.** Whether to turn on the [brain](#the-brain). A new one starts empty and adds a project's notes after your first message there. Claude Code also asks separately whether it may read its own memory notes. Extra Markdown folders are optional.
 
 In `subagents` mode, setup also writes a worker table that shows which of your tools suits each kind of work. In the newer apps it also lists the app's own subagents, with models read from the app. Each app keeps its own way of working and advisor. The tool list, project cards and lessons are shared. Setup leaves `CLAUDE.md` and `settings.json` alone. Run it again to change any choice.
 
@@ -137,14 +133,16 @@ The brain is a local memory you can see and search. It turns your project cards,
 
 **Turn it on.** The brain is off until you say yes in `/audra:setup` (in other apps, ask for the Audra setup skill). Setup also lets you add extra folders of Markdown notes, each with a type (`lesson` or `card`) and optionally a project. To turn it off, run setup again. The index then stays on disk until you run `delete`, and `stop` ends a server that is still running.
 
-**Open it.** Run `/audra:brain` in Claude Code, or ask for the Audra brain skill by name in other apps. It builds the index, starts a small local server and opens the page in your browser. From a terminal, run `node scripts/brain.mjs serve` in the plugin folder. If no page appears, run it with `--no-open` and open the address it prints. That address works once and only for a short time. The commands are `serve`, `search`, `show`, `build`, `status`, `stop` and `delete`. Run `node scripts/brain.mjs --help` to see them.
+**Watch it grow.** With `grow` on, the brain starts empty. In Claude Code, your first message in a Git project adds that project's cards, lessons and decisions in the background, once per project. Notes that belong to no project come with the first one. In other apps, `join --cwd <folder>` does the same. While the page is open, searches, opened notes and new notes light up live. If the app has a built-in browser pane, the agent opens the page there with `live`. Otherwise nothing opens unless you ask.
 
-**What it reads.** Cards in `projects/` and lessons in `lessons/` in the Audra data directory, plus the folders you named. Only Markdown files are read. Notes are split into one point per lesson, decision or card section. Links come from project names, explicit references and shared tags. Add a `**Tags:**` line to a lesson to link it to others. Every result shows its source and date and newer notes rank first when matches are equal.
+**Open it.** Run `/audra:brain` in Claude Code, or ask for the Audra brain skill by name in other apps. It builds the index, starts a small local server and opens the page in your browser. From a terminal, run `node scripts/brain.mjs serve` in the plugin folder. If no page appears, run it with `--no-open` and open the address it prints. That address works once and only for a short time. The commands are `serve`, `live`, `search`, `show`, `join`, `build`, `status`, `stop` and `delete`. Run `node scripts/brain.mjs --help` to see them.
+
+**What it reads.** Cards in `projects/` and lessons in `lessons/` in the Audra data directory, plus the folders you named. With `memories` on, it also reads the notes Claude Code keeps about each joined project in its memory folder. While it's off, that folder is never read and memory notes already in the index aren't shown. Only Markdown files are read. Notes are split into one point per lesson, decision or card section. Links come from project names, explicit references and shared tags. Add a `**Tags:**` line to a lesson to link it to others. Every result shows its source and date and newer notes rank first when matches are equal.
 
 **Privacy.**
 
 - Everything stays on this computer. Building and searching send nothing over the network and use no model quota. If a model reads a note as a search result, that note goes to the model's provider.
-- The index lies in `brain/` in the Audra data directory, never in your projects. If that folder is synced or backed up, the index goes with it. Don't share it. `delete` removes the index and leaves your cards, lessons and settings alone.
+- The index lies in `brain/` in the Audra data directory, never in your projects. If that folder is synced or backed up, the index goes with it. Don't share it. `delete` removes the index and the list of joined projects and leaves your cards, lessons and settings alone.
 - Programs that run under your user account can read the index, just as they can read your notes. On Windows, keep `AUDRA_HOME` inside your user profile. Elsewhere, other accounts on the computer may be able to read it.
 - Text that looks like a password or key is removed before it is stored. The filter can miss some, so keep secrets out of your notes.
 - The server listens on `127.0.0.1` only, needs a random one-time code and checks the `Host` header. It stops by itself when it's idle. The browser gets the code through a private file in the index folder, which is removed once the page has opened. Note text is escaped and never shown as HTML.
@@ -157,12 +155,12 @@ The brain is a local memory you can see and search. It turns your project cards,
 - Passwords that are only letters, or shorter than four characters, aren't recognised by the filter. In a table, only a value in the cell right after its name is.
 - A file gives at most 5,000 notes. If it has more, you get a warning.
 - Network folders aren't supported. Mapped or synced drives can't be detected reliably.
-- Past chats aren't read yet. The index holds cards, lessons and decisions only.
+- Past chats aren't read yet. The index holds cards, lessons, decisions and, if you turn them on, memories.
 - The search matches words and the start of words, with Turkish letters handled. It doesn't search by meaning.
 
 ## Data and privacy
 
-Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both.
+Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both. The hooks ignore a relative `AUDRA_HOME`, and setup and the brain don't start by themselves if it lies inside the open project, unless it's also inside your Claude folder. Until setup is done, `setup-state.json` holds whether you chose "not now" and hashes of the sessions where setup was offered.
 
 Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. The card reminder stores a prompt count under a hash of the session and project IDs. Neither saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
 

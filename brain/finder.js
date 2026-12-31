@@ -150,7 +150,7 @@
       drop.hidden = !open;
       query.setAttribute("aria-expanded", String(open));
       byId("clear").hidden = !query.value;
-      byId("slash").hidden = Boolean(query.value || scope);
+      byId("slash").hidden = byId("count").hidden = Boolean(query.value || scope);
       showScope();
       // Rows about to be replaced can no longer report that the pointer has left them.
       point(null);
@@ -265,8 +265,17 @@
       query.focus();
     });
 
+    // The notes have changed. A list in use stays as it is until the next search.
+    function refresh(added) {
+      for (const note of added) note.hit = !state.searching;
+      if (scope && !model.clusters.includes(scope)) {
+        scope = null;
+        runSearch();
+      } else if (activeIndex < 0) render();
+    }
+
     return {
-      render,
+      render, refresh,
       // One step back: the words, then the project, then the box itself.
       escape() {
         if (query.value || scope) clear();
