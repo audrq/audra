@@ -343,7 +343,8 @@ test("the hook stays silent when there is nothing to join", t => {
 test("the data directory of AUDRA_HOME is used, and the note is Turkish for Turkish letters", async t => {
   const b = growing(t);
   const other = path.join(b.dir, "başka düzen");
-  fs.cpSync(b.home, other, { recursive: true });
+  // Not cpSync: on Windows, Node 22 garbles letters such as ş in its target.
+  b.write(path.join(other, "config.json"), fs.readFileSync(b.file("config.json")));
   b.env.AUDRA_HOME = other;
   const { systemMessage, hookSpecificOutput } = b.submit({ prompt: "dağ" });
   assert.equal(systemMessage, "Beyin bu projeyi tanıyor, notları ekleniyor.");
