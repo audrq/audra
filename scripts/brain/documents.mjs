@@ -2,7 +2,7 @@
 // checked here, and whatever isn't clearly a document of that very project is never opened.
 import { lstat, realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { findProject, inside, samePath } from "../project-card.mjs";
+import { findProject, hasSource, inside, samePath } from "../project-card.mjs";
 import { runGit } from "../programs.mjs";
 
 export const MAX_DOCUMENTS = 30;
@@ -36,14 +36,14 @@ export function isPlainPath(path) {
     part !== "" && !part.startsWith(".") && !/[. ]$/.test(part) && part.toLowerCase() !== "node_modules" && !DEVICE.test(part));
 }
 
-/** The real path of the repository if it's still the joined project, or null. */
+/** The project and the real path of its repository if it's still the joined one, or null. */
 async function openRepository(root, id) {
   try {
     const real = await realpath(root);
     if (NETWORK.test(real)) return null;
     const project = findProject(real);
     // Another project may have taken the place of this one.
-    return project?.id === id && await realpath(project.root) === real ? real : null;
+    return project?.id === id && await realpath(project.root) === real ? { project, real } : null;
   } catch {
     return null;
   }
@@ -63,16 +63,19 @@ function visibleToGit(root, paths) {
 /**
  * Checks the paths of one card against the project's repository. Returns { root, files, waiting, skipped, over }:
  * waiting holds the paths that can't be checked now, skipped and over count the refused ones and those above the limit.
+ * With a source, the address the card states, nothing is read and foreign is true if the repository has another one.
  */
-export async function findDocuments({ id, root, dir, paths, maxBytes }) {
+export async function findDocuments({ id, root, dir, paths, maxBytes, source = null }) {
   const plain = paths.filter(isPlainPath);
   const distinct = [...new Map(plain.map(path => [pathCase(path), path])).values()];
   const wanted = distinct.slice(0, MAX_DOCUMENTS);
   const found = { root: null, files: [], waiting: [], skipped: paths.length - plain.length, over: distinct.length - wanted.length };
   if (!wanted.length) return found;
   // Checked before anything touches the path, because even a look would contact the server.
-  const real = root && !NETWORK.test(root) ? await openRepository(root, id) : null;
-  if (!real) return { ...found, waiting: wanted };
+  const repository = root && !NETWORK.test(root) ? await openRepository(root, id) : null;
+  if (!repository) return { ...found, waiting: wanted };
+  const { project, real } = repository;
+  if (source && !hasSource(project, source)) return { ...found, foreign: true };
 
   const files = [];
   for (const rel of wanted) {

@@ -8,7 +8,7 @@ import { MAX_DOCUMENTS, NETWORK, findDocuments, namedDocuments, pathCase } from 
 import { fold } from "./text.mjs";
 
 // Raise a number when the notes made from that kind of file change.
-const PARSERS = { card: 2, lesson: 2, folder: 2, memory: 1, document: 1 };
+const PARSERS = { card: 2, lesson: 3, folder: 3, memory: 1, document: 1 };
 const MAX_BYTES = 1024 * 1024;
 const MAX_FILES = 20_000;
 const MAX_NOTES = 5_000;
@@ -115,7 +115,9 @@ function hasJoined(joined, projects, named, fallback = null) {
   return named ? matchingIds(named, projects).some(id => joined.has(id)) : fallback === null || joined.has(fallback);
 }
 
-const namedProject = head => /^(?:null|~)?$/i.test(head.project ?? "") ? null : head.project;
+// Cards may have an English or a Turkish header.
+const stated = (head, ...names) => names.map(name => head[name]).find(value => value && !/^(?:null|~)$/i.test(value)) ?? null;
+const namedProject = head => stated(head, "project", "proje");
 
 // Listing
 
@@ -233,13 +235,39 @@ function howItWorks(body) {
   return section ? { heading: section.title, paths: namedDocuments(joinLines(section.lines.filter(({ code }) => !code))) } : null;
 }
 
+/**
+ * The cards from extra folders that name documents, by the joined project they belong to. A card whose project isn't
+ * clear belongs to none. cards: [{ file, head, body, name }], where name is that of its folder's project or null.
+ */
+function claimedCards(cards, projects, joined, warnings) {
+  const claims = new Map();
+  for (const { file, head, body, name } of cards) {
+    if (!howItWorks(body)?.paths.length) continue;
+    const own = namedProject(head) ?? name ?? redact(basename(file.rel).replace(MARKDOWN, ""));
+    const ids = matchingIds(own, projects);
+    const [entry] = joined.filter(({ id }) => ids.includes(id));
+    if (!entry) continue;
+    if (ids.length > 1 || (name && projectId(name, projects) !== entry.id)) {
+      warnings.push(`${file.label}: its documents weren't read, because its project isn't clear`);
+      continue;
+    }
+    if (!claims.has(entry.id)) claims.set(entry.id, []);
+    claims.get(entry.id).push({ card: file.key, name: entry.name, body, source: stated(head, "source", "kaynak") });
+  }
+  return claims;
+}
+
 /** Lists the documents that the card of one joined project names. Adds to unreachable and warnings. */
-async function listDocuments({ id, name, root, card, body, dir }, { unreachable, warnings }) {
+async function listDocuments({ id, name, root, card, body, source, dir }, { unreachable, warnings }) {
   const how = howItWorks(body);
   if (!how?.paths.length) return [];
-  const found = await findDocuments({ id, root, dir, paths: how.paths, maxBytes: MAX_BYTES });
+  const found = await findDocuments({ id, root, dir, paths: how.paths, maxBytes: MAX_BYTES, source });
   unreachable.push(...found.waiting.map(rel => documentKey(id, rel)));
   const label = "documents of " + name;
+  if (found.foreign) {
+    warnings.push(`${label}: not read, because the card's address isn't that of the project`);
+    return [];
+  }
   // A project from an older list has no folder yet, and that needs no warning.
   if (found.waiting.length && root) warnings.push(`${label}: ${found.waiting.length} couldn't be checked now`);
   if (found.skipped) warnings.push(`${label}: skipped ${found.skipped} that are missing, too large, ignored by Git or not allowed`);
@@ -254,7 +282,7 @@ async function listDocuments({ id, name, root, card, body, dir }, { unreachable,
  * Lists every Markdown source with the projects they define. The first sources are those of the data directory.
  * joined: [{ id, name, memory, root }]. With grow, sources of other projects are left out without a warning. If only the file
  * itself names its project, parseSource decides. With memories, the memory folders of joined projects are listed too,
- * and with documents the documents that their cards name.
+ * and with documents the documents that their cards name. A card in the data directory wins over one in an extra folder.
  */
 export async function listSources({
   dir, folders = [], maxFiles = MAX_FILES, joined = [], grow = false, memories = false, documents = false,
@@ -286,8 +314,10 @@ export async function listSources({
 
   const cards = [];
   const bodies = new Map();
+  const ownCards = new Set();
   for (const file of await collect(dataRoot(data, "projects"))) {
     const id = redact(file.rel.replace(MARKDOWN, ""));
+    ownCards.add(id);
     const left = members !== null && !members.has(id);
     const parts = await readParts(file, left);
     const head = parts?.head;
@@ -320,7 +350,10 @@ export async function listSources({
   const seen = new Set();
   const listed = new Set();
   const extra = [];
+  const folderCards = [];
+  let missedCard = false;
   for (const { folder, root, real, left } of roots) {
+    const failures = unreachable.length;
     const files = (await collect(root, left)).filter(({ rel }) => {
       const key = pathKey(join(real, rel));
       return !seen.has(key) && seen.add(key);
@@ -329,6 +362,7 @@ export async function listSources({
     if (left) continue;
     for (const { rel } of files) listed.add(pathKey(join(real, rel)));
     const { type, project } = folder;
+    if (type === "card" && unreachable.length > failures) missedCard = true;
     if (type === "memory") {
       const facts = files.filter(({ rel }) => !MEMORY_INDEX.test(rel));
       extra.push(...facts.map(file => [file, { type, project, defines: folder.defines }]));
@@ -336,24 +370,41 @@ export async function listSources({
     }
     if (type !== "card" || project) {
       extra.push(...files.map(file => [file, { type, project }, root.path]));
+      for (const file of type === "card" && documents ? files : []) {
+        // Parsing reports a file that can't be read.
+        const parts = await readParts(file, true);
+        if (parts) folderCards.push({ ...parts, file, name: project });
+        else missedCard = true;
+      }
       continue;
     }
     for (const file of files) {
       const stem = redact(basename(file.rel).replace(MARKDOWN, ""));
-      const head = (await readParts(file, !hasJoined(members, projects, stem)))?.head;
-      if (!head || !hasJoined(members, projects, namedProject(head) || stem)) continue;
+      const parts = await readParts(file, !hasJoined(members, projects, stem));
+      if (!parts) {
+        missedCard = true;
+        continue;
+      }
+      const own = namedProject(parts.head) ?? stem;
+      if (!hasJoined(members, projects, own)) continue;
+      folderCards.push({ ...parts, file, name: null });
       const fallback = projectId(stem, projects);
-      // A new project is needed only if the notes will use it.
-      const isNew = !namedProject(head) && fallback !== null && !projects.some(({ id }) => id === fallback);
-      const defines = isNew ? { id: stem, name: stem } : null;
+      const defines = matchingIds(own, projects).length ? null : { id: own, name: own };
       if (defines) projects.push(defines);
       extra.push([file, { type, fallback, defines }]);
     }
   }
 
   const named = [];
-  for (const { id, root = null } of documents ? joined : []) {
-    if (bodies.has(id)) named.push(...await listDocuments({ id, root, dir: data, ...bodies.get(id) }, { unreachable, warnings }));
+  const claims = documents ? claimedCards(folderCards, projects, joined, warnings) : null;
+  // While the data directory's cards can't be listed, one of them may be the card that counts.
+  const ownUnknown = unreachable.includes("projects/");
+  for (const { id, name, root = null } of documents ? joined : []) {
+    const found = ownCards.has(id) ? [bodies.get(id)].filter(Boolean) : ownUnknown ? [] : claims.get(id) ?? [];
+    if (found.length > 1) warnings.push(`documents of ${name}: not read, because several cards name them`);
+    if (found.length === 1) named.push(...await listDocuments({ id, root, dir: data, ...found[0] }, { unreachable, warnings }));
+    // The card that can't be read now may be the one of this project.
+    if (!found.length && !ownCards.has(id) && missedCard) unreachable.push(`documents/${id}/`);
   }
 
   const git = new Map();

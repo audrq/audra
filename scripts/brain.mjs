@@ -12,7 +12,7 @@ import { buildGraph } from "./brain/graph.mjs";
 import { search } from "./brain/search.mjs";
 import { MAX_ADDED, MAX_FOUND, askServer, eventQuery, pageUrl, startServer } from "./brain/server.mjs";
 import { listSources, parseSource } from "./brain/sources.mjs";
-import { deleteIndex, loadJoined, openStore, withLock, writeJoined } from "./brain/store.mjs";
+import { deleteIndex, loadJoined, openStore, readJoined, withLock, writeJoined } from "./brain/store.mjs";
 import { fold } from "./brain/text.mjs";
 import { SAFE_DIR, windowsProgram } from "./programs.mjs";
 import { findProject, repositoryRoot, writeAtomic } from "./project-card.mjs";
@@ -195,9 +195,22 @@ async function freshStore(context) {
   }
 }
 
-/** Accepts a project's ID or its name, because notes only hold the ID. */
-function projectId(store, wanted) {
+/** The projects of the index with the joined ones, which may have notes but no card in the data directory. */
+async function knownProjects(root, store) {
   const projects = store.projects();
+  const joined = (await readJoined(root) ?? []).map(({ id, name }) => ({ id: redact(id), name: redact(name) }));
+  return [...projects, ...joined.filter(({ id }) => !projects.some(project => project.id === id))];
+}
+
+/** Without the joined projects that have no notes, so that the page shows no empty cluster. */
+async function shownProjects(root, store, notes) {
+  const defined = new Set(store.projects().map(({ id }) => id));
+  const used = new Set(notes.map(({ project }) => project));
+  return (await knownProjects(root, store)).filter(({ id }) => defined.has(id) || used.has(id));
+}
+
+/** Accepts a project's ID or its name, because notes only hold the ID. */
+function projectId(projects, wanted) {
   if (!wanted || projects.some(({ id }) => id === wanted)) return wanted;
   const matches = projects.filter(({ id, name }) => [id, name].some(value => fold(value) === fold(wanted)));
   if (matches.length > 1) {
@@ -211,7 +224,7 @@ async function runSearch(context, { query, project, type, limit, json }) {
   const fresh = await freshStore(context);
   const store = readable(fresh.store, context);
   const { warnings } = fresh;
-  const found = await search(store, query, { project: projectId(store, project), type, limit });
+  const found = await search(store, query, { project: projectId(await knownProjects(indexDir(context.dir), store), project), type, limit });
   const results = found.results.slice(0, MAX_FOUND).map(({ id }) => id);
   const told = tellServer(context, { kind: "search", query: eventQuery(query), results, total: found.total });
   printFound(context, { found, warnings: unique([...warnings, ...found.warnings]), json });
@@ -295,7 +308,7 @@ async function runStatus(context) {
   }
   printWarnings(context, store.warnings);
   context.out("The brain is on.");
-  context.out(`Index: ${notes.length} notes, ${store.projects().length} projects`);
+  context.out(`Index: ${notes.length} notes, ${(await shownProjects(root, store, notes)).length} projects`);
   context.out(`Extra folders: ${context.folders.length}`);
   context.out("Server: " + state);
 }
@@ -422,7 +435,7 @@ function serverData({ dir }, whenOff) {
       const store = await open();
       const notes = await collectNotes(store);
       partial = store.warnings.length > 0;
-      return buildGraph({ notes, projects: store.projects() });
+      return buildGraph({ notes, projects: await shownProjects(indexDir(dir), store, notes) });
     },
     async note(wanted) {
       const note = await (await open()).note(wanted);

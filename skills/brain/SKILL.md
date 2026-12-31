@@ -11,7 +11,7 @@ Three settings change what it holds:
 
 - `grow`: the brain starts empty and holds only the projects that have joined. In Claude Code, the first message in a Git project adds that project. Notes without a project come with the first one.
 - `memories`: the brain also reads the Claude Code memory folder of each joined project, as notes of the type `memory`.
-- `documents`: the brain also reads the Markdown files that the "How it works" section of a joined project's card names, as notes of the type `document`. It reads only files inside that project's repository that Git doesn't ignore, never hidden folders, `node_modules` or links, and at most 30 files per project.
+- `documents`: the brain also reads the Markdown files that the "How it works" section of a joined project's card names, as notes of the type `document`. The card may lie in the Audra data directory, which comes first, or in an extra folder of the type `card`. It reads only files inside that project's repository that Git doesn't ignore, never hidden folders, `node_modules` or links, and at most 30 files per project.
 
 The script is `${CLAUDE_PLUGIN_ROOT}/scripts/brain.mjs`. If that path doesn't resolve, use `../../scripts/brain.mjs` relative to this skill's folder. Run it with `node "<script>" <command>`.
 

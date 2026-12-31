@@ -145,7 +145,9 @@ The brain is a local memory you can see and search. It turns your project cards,
 - Files that Git ignores are skipped, so private notes stay out. A file that is already committed or staged is read even if `.gitignore` names it, because Git tracks it. If Git can't tell, nothing is read.
 - A project gives at most 30 documents of up to 1 MB each, and a document at most 100 notes.
 - The project has to be in the brain. Its main folder is used, not a linked worktree. If you move a project that has a remote address (`origin`), your next message there (or `join`) finds it again, and its notes stay until then. Without one, Audra takes the moved folder for a new project that needs its own card.
-- If a project's folder is gone for good, its document notes stay. To remove them, delete the "How it works" section from its card in `projects/` in the Audra data directory. They leave at the next search or build.
+- If a project's folder is gone for good, its document notes stay. To remove them, delete the "How it works" section from its card, in `projects/` in the Audra data directory or in your extra folder. They leave at the next search or build.
+- Cards in your extra folders of the type `card` count too. The card's header (`project` or `proje`), or else its file name, must match exactly one project in the brain. If the header states an address (`source` or `kaynak`), it must be the repository's own. If two such cards name documents for one project, neither is used.
+- If a project also has a card in the Audra data directory, only that one names its documents.
 - Cards written before 0.12.0 don't have the section. Refresh them with `/audra:introduce`.
 
 **Privacy.**

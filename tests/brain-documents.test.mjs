@@ -1,6 +1,7 @@
 // The documents that project cards name: which are read, which never are, and what happens when things move.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { MAX_DOCUMENTS, findDocuments, isPlainPath, namedDocuments } from "../scripts/brain/documents.mjs";
@@ -214,6 +215,140 @@ test("an older Audra can clear the documents, and a project that is gone can los
   b.write(b.file("projects", card), text.replace(how("a.md"), ""));
   assert.deepEqual((await b.search("rule")).warnings, []);
   assert.deepEqual(await b.sources(), []);
+});
+
+/** Cards in an extra folder, shaped like hand-kept Turkish ones, for a project without a card of its own. */
+function folderCards(t, settings = {}) {
+  const b = documents(t);
+  const cards = b.plain("cards");
+  const address = "https://example.com/team/alpha.git";
+  b.git(b.alpha, "remote", "add", "origin", address);
+  b.put("docs/a.md");
+  const set = (values = {}) => b.set({ documents: true, folders: [{ path: cards, type: "card" }], ...values });
+  set(settings);
+  const card = (name, { proje = "alpha", kaynak = address, paths = ["docs/a.md"] } = {}) => {
+    const head = Object.entries({ proje, kaynak }).filter(([, value]) => value !== null).map(([key, value]) => `${key}: ${value}\n`);
+    b.write(path.join(cards, name), `---\n${head.join("")}---\n\n## Ne işe yarar\n\nBir rule.\n` +
+      how(...paths).replace("How it works", "Nasıl çalışır"));
+  };
+  return { ...b, set, cards, card, address };
+}
+
+test("a card in an extra folder names documents, and its project is found by name", async t => {
+  const b = folderCards(t);
+  b.card("alpha.md");
+  await b.join();
+  assert.deepEqual(await b.sources(), ["alpha/docs/a.md"]);
+  const { id } = findProject(b.alpha);
+  for (const project of ["alpha", "ALPHA", id]) {
+    const { results, warnings } = await b.search("rule", "--project", project);
+    assert.deepEqual([results.length, warnings], [2, []], project);
+    assert.ok(results.every(note => note.project === id));
+  }
+  assert.match((await b.call("status")).out, /notes, 1 projects/);
+  // The page shows the name too, and no project without notes.
+  await b.join(b.repo("empty"));
+  const url = new URL(/^OPEN (\S+)/.exec((await b.call("live")).out)[1]);
+  const session = await fetch(new URL("/api/session", url), { method: "POST", body: JSON.stringify({ code: url.hash.slice(1) }) });
+  const headers = { Authorization: "Bearer " + (await session.json()).token };
+  assert.deepEqual((await (await fetch(new URL("/api/graph", url), { headers })).json()).projects, [{ id, name: "alpha" }]);
+  const all = [];
+  for await (const note of (await openStore(b.file("brain"))).notes()) all.push(note);
+  const { links } = buildGraph({ notes: all, projects: [] });
+  const named = all.find(({ title }) => title === "Nasıl çalışır");
+  assert.ok(links.some(({ to, reason }) => to === named.id && reason === "reference"));
+
+  // The file name counts without a header, the header before the file name, and any form of the address is fine.
+  b.card("alpha.md", { proje: null, kaynak: null });
+  assert.deepEqual(await b.sources(), ["alpha/docs/a.md"]);
+  fs.rmSync(path.join(b.cards, "alpha.md"));
+  assert.deepEqual(await b.sources(), []);
+  b.card("other name.md", { kaynak: ["git", "example.com:team/Alpha.git"].join("@") });
+  assert.deepEqual(await b.sources(), ["alpha/docs/a.md"]);
+  b.set({ folders: [{ path: b.cards, type: "card", project: "alpha" }] });
+  assert.deepEqual(await b.sources(), ["alpha/docs/a.md"]);
+  b.set({ documents: false });
+  await b.call("build");
+  assert.deepEqual(await b.notes(), []);
+});
+
+test("a card in an extra folder reads nothing if its project or address doesn't fit", async t => {
+  const b = folderCards(t);
+  await b.join();
+  const refused = async (pattern, message) => {
+    const { warnings } = await b.search("rule");
+    assert.deepEqual(await b.sources(), [], message);
+    if (pattern) assert.match(warnings.join("\n"), pattern, message);
+    else assert.deepEqual(warnings, [], message);
+    assert.ok(!warnings.join().includes(b.dir));
+  };
+  for (const kaynak of ["https://example.com/other/alpha.git", "https://example.org/team/alpha", b.alpha]) {
+    b.card("alpha.md", { kaynak });
+    await refused(/^documents of alpha: not read, because the card's address/, kaynak);
+  }
+  b.card("alpha.md", { proje: "beta" });
+  await refused(null, "the header names a project that hasn't joined");
+  b.card("alpha.md", { paths: ["../cards/alpha.md", ".git/config.md"] });
+  await refused(/skipped 2 /, "the path rules are the same");
+
+  b.card("alpha.md");
+  b.card("copy.md");
+  await refused(/several cards name them/);
+  fs.rmSync(path.join(b.cards, "copy.md"));
+  assert.deepEqual(await b.sources(), ["alpha/docs/a.md"]);
+
+  b.set({ folders: [{ path: b.cards, type: "card", project: "beta" }], grow: false });
+  await refused(/cards\/alpha\.md: its documents weren't read, because its project isn't clear/);
+  b.set({ folders: [{ path: b.cards, type: "lesson" }] });
+  await refused(null, "only cards name documents");
+
+  // Another project of the same name, known by its card only.
+  b.set();
+  b.write(b.file("projects", "alpha-00000000.md"), "---\nproject: Alpha\n---\n\n## Purpose\n\nX.\n");
+  await refused(/its project isn't clear/);
+  b.card("alpha.md", { proje: findProject(b.alpha).id });
+  assert.deepEqual(await b.sources(), ["alpha/docs/a.md"], "an ID is always clear");
+});
+
+test("a card in the data directory wins over one in an extra folder", async t => {
+  const b = folderCards(t);
+  b.put("docs/b.md");
+  b.card("alpha.md");
+  b.name("docs/b.md");
+  await b.join();
+  assert.deepEqual(await b.sources(), ["alpha/docs/b.md"]);
+  b.name();
+  assert.deepEqual(await b.sources(), [], "also if it names no documents");
+});
+
+test("documents stay while the card in the extra folder can't be read", async t => {
+  const b = folderCards(t);
+  b.card("alpha.md");
+  await b.join();
+  assert.equal((await b.notes()).length, 1);
+  const file = path.join(b.cards, "alpha.md");
+  for (const folder of [{ path: b.cards, type: "card" }, { path: b.cards, type: "card", project: "alpha" }]) {
+    b.set({ folders: [folder] });
+    await b.search("rule");
+    // While the folder is away, and then with a file system error for the card alone.
+    fs.renameSync(b.cards, b.cards + "-away");
+    assert.deepEqual(await b.sources(), ["alpha/docs/a.md"]);
+    fs.renameSync(b.cards + "-away", b.cards);
+    const { readFile } = fs.promises;
+    fs.promises.readFile = async (target, ...rest) => {
+      if (target === file) throw Object.assign(new Error("in use"), { code: "EBUSY" });
+      return readFile(target, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(await b.sources(), ["alpha/docs/a.md"]);
+    } finally {
+      fs.promises.readFile = readFile;
+      syncBuiltinESMExports();
+    }
+  }
+  fs.rmSync(file);
+  assert.deepEqual(await b.sources(), [], "a deleted card is not an unreadable one");
 });
 
 test("the data directory inside a repository isn't read as documents", async t => {

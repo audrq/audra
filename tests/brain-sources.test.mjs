@@ -214,6 +214,15 @@ test("files in a card folder match a known project or define a new one", async t
   ]);
 });
 
+test("a card may name its project in Turkish, and the name counts more than the file name", async t => {
+  const { write, folder, read, list } = workspace(t);
+  write("cards/file.md", "---\nproje: Gamma\n---\ntext");
+  write("notes/gamma/x.md", "text");
+  const folders = [folder("cards", { type: "card" }), folder("notes")];
+  assert.deepEqual((await list(folders)).projects, [{ id: "Gamma", name: "Gamma" }]);
+  assert.deepEqual(Object.values(await read(folders)).map(([{ project }]) => project), ["Gamma", "Gamma"]);
+});
+
 test("a folder in a repository belongs to that project once it has a card", async t => {
   const { repo, home } = repositories(t);
   const dir = repo("demo");

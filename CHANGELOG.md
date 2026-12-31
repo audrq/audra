@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.1
+
+- Fixed: the brain now also reads the documents named by cards in an extra folder of the type `card`. Before, only cards in the Audra data directory counted. The same limits apply, and a card whose project isn't clear reads nothing.
+- Fixed: `search --project` with a project's name found nothing if the project's card lies in an extra folder. The galaxy now shows the name of such a project instead of its ID.
+- The header of a card or note may also use the Turkish names `proje` and `kaynak`.
+
 ## 0.12.0
 
 - The brain can now read the documents your project cards point to, so a search finds what they say and not just a one-line summary. This is off until you say yes in setup.

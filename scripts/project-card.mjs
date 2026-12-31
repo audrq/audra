@@ -104,6 +104,14 @@ function sourceKey(source, local) {
   return local && process.platform !== "win32" ? key : key.toLowerCase();
 }
 
+const isRemote = source => /^[^/\\]{2,}:/.test(source);
+
+/** Whether an address, as a card's header gives it, means the repository of this project. */
+export function hasSource(project, address) {
+  const key = source => sourceKey(source, !isRemote(source));
+  return key(stripCredentials(address)) === key(project.source);
+}
+
 const fileName = name => name
   .toLowerCase()
   .normalize("NFD")
@@ -125,7 +133,7 @@ export function findProject(cwd) {
   // Worktrees share the main folder, so they share a card.
   const main = resolve(basename(common) === ".git" ? dirname(common) : common);
   const origin = stripCredentials(git(cwd, ["config", "--get", "remote.origin.url"], [0, 1]).trim());
-  const remote = /^[^/\\]{2,}:/.test(origin);
+  const remote = isRemote(origin);
   const source = !origin ? main : remote ? origin : resolve(main, origin);
   const name = fileName((origin || main).replace(/[\\/]+$/, "").replace(/([\\/])?\.git$/i, "").split(/[\\/:]/).pop());
   const id = name + "-" + digest(sourceKey(source, !remote)).slice(0, 8);
