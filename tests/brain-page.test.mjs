@@ -148,6 +148,52 @@ test("names never overlap each other or the interface, and the least important o
   assert.deepEqual([...few.keys()].map(cluster => cluster.name).sort(), ["Name 0", "Name 1", "Name 2", "Name 39"]);
 });
 
+test("with the real camera and model, 7 names on a narrow and a wide screen stay apart, near their arms and readable", () => {
+  const parts = loadParts([...SCRIPTS.filter(file => file !== "galaxy.js"), "sample-data.js"]);
+  const separate = (a, b) => a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h;
+  const sizes = [
+    { w: 375, h: 812, focal: 812 * 0.9, compact: true, height: 20, step: [9, 9], letter: 7.5, widest: 170, most: 8, share: 0.3 },
+    { w: 1440, h: 900, focal: 1440 * 0.9, compact: false, height: 24, step: [18, 13], letter: 9, widest: 260, most: 16, share: 0.45 },
+  ];
+  for (const { w, h, focal, compact, height, step, letter, widest, most, share } of sizes) {
+    const area = compact ? { left: 0, right: w, top: 60, bottom: h - 88 } : { left: 0, right: w, top: 12, bottom: h - 44 };
+    const view = { w, h, focal, compact, calm: true };
+    const blocked = compact ? [{ x: 16, y: 8, w: w - 32, h: 48 }, { x: 16, y: h - 88, w: w - 32, h: 72 }] : [{ x: 16, y: 16, w: 340, h: 46 }, { x: 16, y: h - 44, w: w - 32, h: 30 }];
+    const camera = parts.camera.create(view, () => area, () => {});
+    camera.refit();
+    const model = parts.model.build(parts.sampleData, parts.strings.STRINGS.en);
+    assert.equal(model.clusters.length, 7);
+    for (const item of [...model.notes, ...model.clusters]) [item.x, item.z, item.y] = item.local;
+    for (const cluster of model.clusters) cluster.nameWidth = Math.min(widest, Math.ceil(cluster.name.length * letter + 8));
+    const spot = {};
+    // The galaxy drifts, so the same screen is checked from many turns of the camera.
+    for (let turn = 0; turn < 24; turn += 1) {
+      if (turn) camera.rotate(52, 0);
+      camera.jump();
+      camera.look();
+      for (const cluster of model.clusters) {
+        cluster.visible = camera.project(cluster.x, cluster.y, cluster.z, cluster);
+        cluster.point = { x: cluster.sx, y: cluster.sy };
+        cluster.box = null;
+      }
+      const core = camera.project(0, 0, 0, spot) ? { x: spot.sx, y: spot.sy, reach: parts.layout.R * 0.2 * spot.scale } : null;
+      const inView = model.clusters.filter(c => c.visible && c.sx > area.left && c.sx < area.right && c.sy > area.top && c.sy < area.bottom);
+      const boxes = parts.names.arrange(inView, { area, blocked, focus: null, radiusAt: camera.radiusAt, core, height, step, most });
+      const shown = [...boxes.entries()];
+      const label = w + "x" + h + " turn " + turn;
+      assert.ok(shown.length >= 5, label + ": only " + shown.length + " of 7 names");
+      shown.forEach(([cluster, box], i) => {
+        for (const [, other] of shown.slice(i + 1)) assert.ok(separate(box, other), label + ": " + cluster.name + " overlaps");
+        for (const other of blocked) assert.ok(separate(box, other), label + ": " + cluster.name + " covers the interface");
+        assert.ok(box.x >= area.left && box.x + box.w <= area.right && box.y >= area.top && box.y + box.h <= area.bottom);
+        const near = { x: Math.min(Math.max(cluster.sx, box.x), box.x + box.w), y: Math.min(Math.max(cluster.sy, box.y), box.y + box.h) };
+        const length = Math.hypot(near.x - cluster.sx, near.y - cluster.sy);
+        assert.ok(length <= Math.max(w, h) * share, label + ": the line of " + cluster.name + " is " + Math.round(length) + " long");
+      });
+    }
+  }
+});
+
 function createCamera(size = {}) {
   const view = { w: 1440, h: 900, focal: 1296, compact: false, calm: true, ...size };
   const camera = Brain.camera.create(view, () => ({ left: 0, right: view.w, top: 0, bottom: view.h }), () => {});
@@ -641,8 +687,21 @@ test("the galaxy answers the pointer and the keyboard while it moves", async () 
   assert.equal(page.$("panel").hidden, true, "a drag opens nothing");
 });
 
-test("with a server the page shows only its notes, its search results and full texts", async () => {
-  const data = graph([12, 1], 3);
+test("the legend names only the kinds of notes that occur", async () => {
+  const data = graph([6, 3]);
+  data.notes.forEach((note, i) => { note.type = i % 2 ? "decision" : "card"; });
+  const fetch = async (url, { headers }) => {
+    const { pathname } = new URL(url, "http://127.0.0.1:1");
+    if (pathname === "/api/session") return answer({ token: "t" });
+    return !headers.Authorization ? answer(null, 401) : answer(pathname === "/api/graph" ? data : {});
+  };
+  const page = openPage({ url: "http://127.0.0.1:1/#code", fetch });
+  await page.until(() => !page.$("finder").hidden);
+  const { types } = Brain.strings.STRINGS.en;
+  assert.deepEqual([...page.$("legend").children].map(item => item.textContent), [types.card, types.decision]);
+});
+
+test("with a server the page shows only its notes, its search results and full texts", async () => {  const data = graph([12, 1], 3);
   data.notes[0] = { ...data.notes[0], title: "<b>Bold</b>", text: "Short", truncated: true };
   let down = false;
   const fetch = async (url, { headers }) => {

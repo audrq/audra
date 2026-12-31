@@ -9,6 +9,8 @@
   const MOST = { wide: 16, compact: 8 };
   const GAP = 10;
   const COARSE = 3;
+  // No line is longer than this share of the screen.
+  const FARTHEST = 0.4;
   const MOVING_S = 0.15;
   const RESTING_S = 1.2;
 
@@ -28,21 +30,34 @@
     return clusters.slice().sort((a, b) => (weight(a) === weight(b) ? 0 : weight(b) - weight(a))).slice(0, most);
   }
 
+  // Whether the segment a-b passes through the circle.
+  function cutsCircle(a, b, circle) {
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const along = clamp(((circle.x - a.x) * dx + (circle.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    return Math.hypot(a.x + dx * along - circle.x, a.y + dy * along - circle.y) < circle.reach;
+  }
+
   // How bad a place is for a name, or Infinity when it is taken or already worse than `limit`.
-  function costOf(box, cluster, limit, { placed, blocked, radiusAt, core }) {
+  // `reach` is the size of the screen: a line is only so long in proportion to it. `ease` softens the price of the
+  // disc where there is hardly any other sky.
+  function costOf(box, cluster, limit, { placed, blocked, radiusAt, core, reach, ease }) {
     const { x, y, w, h } = box;
     const { point, box: had } = cluster;
     const end = touch(box, point);
-    let cost = Math.hypot(end.x - point.x, end.y - point.y);
-    if (cost < 26) return Infinity;
+    const length = Math.hypot(end.x - point.x, end.y - point.y);
+    if (length < 26 || length > reach * FARTHEST) return Infinity;
+    // Short lines cost their length; long ones ever more, so that no name goes to the other end of the galaxy.
+    let cost = length + length * length / (reach * 0.25);
     // Staying near the old place keeps names from jumping about.
     if (had) cost += Math.min(70, Math.hypot(had.x - x, had.y - y) * 0.3);
     if (cost >= limit) return Infinity;
     if (blocked.some(other => overlap(box, other, 8)) || placed.some(other => overlap(box, other.box, GAP))) return Infinity;
     let least = Infinity;
     for (const px of [x, x + w / 2, x + w]) for (const py of [y, y + h]) least = Math.min(least, radiusAt(px, py));
-    if (least < 1.02) cost += 500 + 3000 * (1.02 - least);
+    if (least < 1.02) cost += (500 + 3000 * (1.02 - least)) * ease;
     if (core && Math.hypot(x + w / 2 - core.x, y + h / 2 - core.y) < core.reach + w / 2) cost += 900;
+    // A line through the bright core is lost in it.
+    if (core && cutsCircle(point, end, core)) cost += 400;
     for (const other of placed) {
       if (crosses(point, end, other.point, other.end)) cost += 260;
       if (cutsBox(other.point, other.end, box) || cutsBox(point, end, other.box)) cost += 700;
@@ -58,12 +73,16 @@
     const placed = [];
     const boxes = new Map();
     const chosen = choose(clusters, space);
-    const surroundings = { ...space, placed };
-    for (const cluster of chosen.sort((a, b) => (b === space.focus) - (a === space.focus) || (b.to || 0) - (a.to || 0))) {
+    const reach = Math.max(area.right - area.left, area.bottom - area.top);
+    const surroundings = {
+      ...space, placed, reach,
+      ease: clamp((reach - 500) / 800, 0.1, 1),
+    };
+    // The best place for a cluster that is not yet in `placed`, if it costs less than `bestCost`.
+    function find(cluster, bestCost = Infinity) {
       const w = cluster.nameWidth;
       const [left, right, top, bottom] = [area.left + 10, area.right - w - 10, area.top + 6, area.bottom - h - 4];
       let best = null;
-      let bestCost = Infinity;
       const scan = (x0, x1, y0, y1, pace) => {
         for (let y = Math.max(top, y0); y <= Math.min(bottom, y1); y += stepY * pace) {
           for (let x = Math.max(left, x0); x <= Math.min(right, x1); x += stepX * pace) {
@@ -75,12 +94,29 @@
       };
       // The whole area coarsely, then finely around the best place: looking everywhere finely would cost a frame.
       scan(left, right, top, bottom, COARSE);
-      if (!best) continue;
+      if (!best) return null;
       const { x, y } = best;
       const [aroundX, aroundY] = [stepX * (COARSE - 1), stepY * (COARSE - 1)];
       scan(x - aroundX, x + aroundX, y - aroundY, y + aroundY, 1);
+      return best;
+    }
+    const entryOf = (cluster, box) => ({ cluster, box, point: cluster.point, end: touch(box, cluster.point) });
+    const order = chosen.sort((a, b) => (b === space.focus) - (a === space.focus) || (b.to || 0) - (a.to || 0));
+    for (const cluster of order) {
+      const best = find(cluster);
+      if (!best) continue;
       boxes.set(cluster, best);
-      placed.push({ box: best, point: cluster.point, end: touch(best, cluster.point) });
+      placed.push(entryOf(cluster, best));
+    }
+    // A second look, now that every name is known: each one moves if that is cheaper, and a name that found no place
+    // tries again among the others that have settled.
+    for (const cluster of order) {
+      const at = placed.findIndex(entry => entry.cluster === cluster);
+      const [old] = at < 0 ? [null] : placed.splice(at, 1);
+      const best = find(cluster, old ? costOf(old.box, cluster, Infinity, surroundings) : Infinity) || old?.box;
+      if (!best) continue;
+      boxes.set(cluster, best);
+      placed.splice(at < 0 ? placed.length : at, 0, entryOf(cluster, best));
     }
     return boxes;
   }

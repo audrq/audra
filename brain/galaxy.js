@@ -32,7 +32,12 @@
     for (const node of document.querySelectorAll("[data-text]")) node.textContent = t[node.dataset.text];
     for (const node of document.querySelectorAll("[data-label]")) node.setAttribute("aria-label", t[node.dataset.label]);
     for (const node of document.querySelectorAll("[data-placeholder]")) node.placeholder = t[node.dataset.placeholder];
-    byId("legend").replaceChildren(...TYPES.map(type => {
+  }
+
+  // Only the kinds of notes that are really there; a page without sessions has no "session" in its legend.
+  function showLegend(model) {
+    const used = new Set(model.notes.map(note => note.type));
+    byId("legend").replaceChildren(...TYPES.filter(type => used.has(type)).map(type => {
       const item = el("li");
       item.append(glyph(type), el("span", "", t.types[type]));
       return item;
@@ -85,6 +90,7 @@
   // Shows one set of notes. `connection` is null for sample data and when the server gave no notes.
   function open(data, { connection = null, reportProblem = () => {} } = {}) {
     const model = Brain.model.build(data, t);
+    showLegend(model);
     const view = { w: 1, h: 1, focal: 1, compact: false, calm: calm.matches };
     const state = {
       selected: null, hovered: null, active: null, held: false, paused: false,
