@@ -1,4 +1,5 @@
-// Galaxy view of window.BRAIN_DATA. Plain canvas, no dependencies; note text only ever goes through textContent.
+// The memory as one spiral galaxy, from window.BRAIN_DATA. Plain canvas, no dependencies; note text only ever goes
+// through text nodes. The disc lies in the plane y = 0 and its core is the origin.
 (function () {
   "use strict";
 
@@ -37,18 +38,24 @@
   const T = STRINGS[LANG];
 
   const TYPES = ["card", "decision", "lesson", "session"];
-  const SIZE = { card: 5, decision: 3.8, lesson: 3.7, session: 3 };
+  const SIZE = { card: 5, decision: 4.2, lesson: 4.2, session: 3.2 };
   const PALETTE = [
-    [236, 176, 104], [112, 166, 226], [104, 196, 170], [226, 126, 104], [178, 198, 112], [218, 142, 172],
-    [106, 188, 210], [206, 162, 130],
+    [255, 190, 112], [122, 190, 255], [120, 226, 190], [255, 142, 122], [214, 222, 128], [240, 158, 200],
+    [110, 214, 232], [226, 178, 146],
   ];
-  const LOOSE_COLOR = [226, 220, 204];
-  const WARM = [255, 228, 188];
+  const LOOSE_COLOR = [255, 226, 178];
+  const ACCENT = "255,214,150";
   const WHITE = [255, 255, 255];
   const COMPACT = 720;
   const PAGE = 60;
-  const NEAR = 12;
   const TAU = Math.PI * 2;
+
+  // Galaxy measures. R is the radius of the visible disc in world units; INNER and OUTER are fractions of it.
+  const R = 1000;
+  const INNER = 0.27;
+  const OUTER = 0.95;
+  const WIND = 3.05;
+  const TURN_SPEED = -0.007;
 
   const $ = id => document.getElementById(id);
   const sky = $("sky");
@@ -75,30 +82,6 @@
     };
   }
   const spread = random => random() + random() + random() - 1.5;
-  const smooth = (low, high, value) => {
-    const t = clamp((value - low) / (high - low), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
-
-  // Soft value noise; it repeats after `wrap` units along x (a power of two, at most 16), so a texture can tile.
-  const lattice = Float32Array.from({ length: 4096 }, randomFrom(11));
-  function noise(x, y, wrap) {
-    const x0 = Math.floor(x);
-    const y0 = Math.floor(y);
-    const fx = x - x0;
-    const fy = y - y0;
-    const sx = fx * fx * (3 - 2 * fx);
-    const sy = fy * fy * (3 - 2 * fy);
-    const left = x0 & (wrap - 1);
-    const right = (x0 + 1) & (wrap - 1);
-    const top = (y0 & 63) * 64;
-    const bottom = ((y0 + 1) & 63) * 64;
-    const upper = lattice[top + left] + (lattice[top + right] - lattice[top + left]) * sx;
-    const lower = lattice[bottom + left] + (lattice[bottom + right] - lattice[bottom + left]) * sx;
-    return upper + (lower - upper) * sy;
-  }
-  const cloud = (x, y, wrap) =>
-    noise(x, y, wrap) * 0.55 + noise(x * 2, y * 2 + 17, wrap * 2) * 0.3 + noise(x * 4, y * 4 + 31, wrap * 4) * 0.15;
 
   // All four Turkish i letters become one, and accents are dropped, so "İ", "I", "ı" and "i" find each other.
   const fold = text => text.replace(/[İIı]/g, "i").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -118,10 +101,7 @@
   // ---------------------------------------------------------------- model
 
   function buildModel(data) {
-    const clusters = data.projects.map((project, i) => ({
-      id: project.id, name: project.name, notes: [],
-      color: PALETTE[i] || hueColor(i),
-    }));
+    const clusters = data.projects.map((project, i) => ({ id: project.id, name: project.name, notes: [], color: PALETTE[i] || hueColor(i) }));
     const byProject = new Map(clusters.map(cluster => [cluster.id, cluster]));
     const loose = { id: null, name: T.loose, notes: [], color: LOOSE_COLOR };
     const byId = new Map();
@@ -151,140 +131,77 @@
       to.links.push({ note: from, reason: raw.reason, link });
     }
     const used = [loose, ...clusters].filter(cluster => cluster.notes.length);
-    used.forEach(shapeCluster);
-    return { clusters: used, notes, inner: links.filter(l => l.from.cluster === l.to.cluster), outer: links.filter(l => l.from.cluster !== l.to.cluster) };
+    // Oldest first: later notes land further out.
+    for (const cluster of used) cluster.notes.sort((a, b) => newerFirst(b, a));
+    const arms = layArms(used.filter(cluster => cluster !== loose));
+    if (loose.notes.length) fillCore(loose);
+    return { clusters: used, notes, links, arms };
   }
 
   function hueColor(i) {
     const hue = (i * 137.5 + 20) % 360;
     const part = n => {
       const k = (n + hue / 30) % 12;
-      return 255 * (0.68 - 0.26 * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+      return 255 * (0.72 - 0.24 * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
     };
     return [part(0), part(8), part(4)];
   }
 
-  const ARM_CURVE = 0.68;
+  // Projects follow one another along the arms; those with recent work sit further out.
+  function layArms(projects) {
+    const count = projects.length > 20 ? 4 : projects.length > 8 ? 3 : 2;
+    const middleDate = cluster => cluster.notes[cluster.notes.length >> 1].raw.date || "";
+    const arms = Array.from({ length: count }, (_, i) => ({ angle: i * TAU / count, parts: [] }));
+    projects.slice().sort((a, b) => middleDate(a).localeCompare(middleDate(b))).forEach((cluster, i) => arms[i % count].parts.push(cluster));
+    for (const arm of arms) {
+      const weight = cluster => Math.sqrt(cluster.notes.length + 8);
+      const total = arm.parts.reduce((sum, cluster) => sum + weight(cluster), 0);
+      let from = INNER;
+      for (const cluster of arm.parts) {
+        cluster.from = from;
+        from += weight(cluster) / total * (OUTER - INNER);
+        cluster.to = from;
+        fillStretch(cluster, arm);
+      }
+    }
+    return arms;
+  }
 
-  // Cards sit at the core; the rest follow the arms from newest to oldest.
-  function shapeCluster(cluster) {
+  const armAngle = (arm, r) => arm.angle + WIND * Math.log(r / 0.16);
+
+  function fillStretch(cluster, arm) {
     const random = randomFrom(hash(String(cluster.id)));
-    const count = cluster.notes.length;
-    const kind = ["barred", "loose", "tight"][Math.floor(random() * 3)];
-    cluster.radius = (42 + 13 * Math.sqrt(count)) * (0.86 + random() * 0.34);
-    cluster.barred = kind === "barred";
-    cluster.arms = cluster.barred || random() < 0.5 ? 2 : 3;
-    // How far an arm winds, how narrow it is and how far out it starts.
-    cluster.twist = (random() < 0.5 ? -1 : 1) * ({ barred: 2.5, loose: 2.3, tight: 4 }[kind] + random() * 0.8);
-    cluster.sharp = { barred: 4.4, loose: 3, tight: 3.8 }[kind];
-    cluster.start = cluster.barred ? 0.27 : 0.1;
-    cluster.speed = Math.sign(cluster.twist) * -0.016;
-    cluster.phase = random() * TAU;
-    cluster.rise = random() - 0.5;
-    const tilt = 0.1 + random() * 0.48;
-    const way = random() * TAU;
-    const n = [Math.sin(tilt) * Math.cos(way), Math.cos(tilt), Math.sin(tilt) * Math.sin(way)];
-    const flat = Math.hypot(n[0], n[1]);
-    const u = [n[1] / flat, -n[0] / flat, 0];
-    cluster.n = n;
-    cluster.u = u;
-    cluster.v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
-
-    const onArm = (t, loose) => {
-      const reach = cluster.radius * (cluster.start + (1 - cluster.start) * Math.pow(t, ARM_CURVE));
-      const arm = Math.floor(random() * cluster.arms) / cluster.arms * TAU;
-      const angle = arm + t * cluster.twist + spread(random) * loose;
-      return [
-        Math.cos(angle) * reach + spread(random) * 5,
-        Math.sin(angle) * reach + spread(random) * 5,
-        spread(random) * cluster.radius * 0.1 * Math.max(0.2, 1.3 - t),
-      ];
+    const { from, to, notes } = cluster;
+    const place = (t, side) => {
+      const along = from + (to - from) * (0.07 + 0.86 * t);
+      const angle = armAngle(arm, along);
+      const r = along * (1 + side);
+      return [Math.cos(angle) * r * R, Math.sin(angle) * r * R];
     };
-    cluster.notes.sort((a, b) => (b.type === "card") - (a.type === "card") || newerFirst(a, b));
-    cluster.notes.forEach((note, i) => {
+    notes.forEach((note, i) => {
       // Try a few spots and keep the roomiest, so points stay separately clickable.
       let best = null;
-      for (let attempt = 0; attempt < 7; attempt += 1) {
-        const at = onArm((i + 0.5) / count, 0.34);
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const at = place(clamp((i + 0.5 + spread(random) * 1.6) / notes.length, 0, 1), spread(random) * 0.085);
         let room = Infinity;
-        for (let j = Math.max(0, i - 60); j < i; j += 1) {
-          const other = cluster.notes[j].local;
-          room = Math.min(room, Math.hypot(at[0] - other[0], at[1] - other[1]));
-        }
+        for (let j = Math.max(0, i - 60); j < i; j += 1) room = Math.min(room, Math.hypot(at[0] - notes[j].local[0], at[1] - notes[j].local[1]));
         if (!best || room > best.room) best = { at, room };
       }
-      note.local = best.at;
+      note.local = [best.at[0], best.at[1], 8 + spread(random) * 16];
     });
-    cluster.onArm = onArm;
-    cluster.random = random;
+    const middle = place(0.5, 0);
+    cluster.local = [middle[0], middle[1], 8];
   }
 
-  // Lays the clusters out for the shape of the window: a wide swirl, or staggered columns on a phone.
-  function placeClusters(clusters) {
-    const spots = view.compact ? inColumns(clusters) : inSwirl(clusters, clamp(view.w / view.h, 0.8, 2.2) * 0.8);
-    const [right, , toward] = axes(HOME.yaw, 0);
-    clusters.forEach((cluster, i) => {
-      const [across, near] = spots[i];
-      cluster.x = right[0] * across + toward[0] * near;
-      cluster.y = cluster.rise * cluster.radius * (view.compact ? 0.4 : 1.3);
-      cluster.z = right[2] * across + toward[2] * near;
+  function fillCore(cluster) {
+    const random = randomFrom(11);
+    cluster.local = [0, 0, 20];
+    cluster.notes.forEach((note, i) => {
+      const r = R * (0.05 + 0.135 * Math.sqrt((i + 0.5) / cluster.notes.length));
+      const angle = i * 2.39996;
+      note.local = [Math.cos(angle) * r, Math.sin(angle) * r, 16 + spread(random) * 26];
     });
-    extent = clusters.reduce((far, c) => Math.max(far, Math.hypot(c.x, c.y, c.z) + c.radius), 100);
   }
-
-  function inSwirl(clusters, stretch) {
-    const wide = Math.sqrt(stretch);
-    const spots = [];
-    clusters.forEach((cluster, i) => {
-      // One in the middle, then rings of 6, 12, 18 and so on; the last ring spreads out evenly.
-      let ring = 0;
-      let before = 0;
-      while (i > before) before += 6 * ++ring;
-      const first = before - 6 * ring + 1;
-      const inRing = Math.min(6 * ring, clusters.length - first) || 1;
-      const angle = ((i - first) / inRing + 0.04) * TAU + ring * 0.4 + cluster.rise * 0.35;
-      for (let away = 0; ; away += 8) {
-        const x = Math.cos(angle) * away * wide;
-        const z = Math.sin(angle) * away / wide;
-        const clear = spots.every(([ox, oz], j) => Math.hypot(ox - x, oz - z) > (clusters[j].radius + cluster.radius) * 1.06 + 34);
-        if (clear) {
-          spots.push([x, z]);
-          break;
-        }
-      }
-    });
-    return spots;
-  }
-
-  function inColumns(clusters) {
-    const count = Math.max(1, Math.round(Math.sqrt(clusters.length * view.w / view.h)));
-    const columns = Array.from({ length: count }, () => ({ end: 0, widest: 0 }));
-    const spots = clusters.map((cluster, i) => {
-      const column = columns[i % count];
-      const near = column.end + cluster.radius;
-      column.end = near + cluster.radius + COLUMN_GAP;
-      column.widest = Math.max(column.widest, cluster.radius);
-      return [i % count, near];
-    });
-    const tall = Math.max(...columns.map(column => column.end), 1) - COLUMN_GAP;
-    const widest = Math.max(...columns.map(column => column.widest));
-    const step = Math.max(widest * 2 + 24, (tall * 1.12 * view.w / view.h - widest * 2) / Math.max(1, count - 1));
-    return spots.map(([column, near]) => [(column - (count - 1) / 2) * step, near - (columns[column].end - COLUMN_GAP) / 2]);
-  }
-  const COLUMN_GAP = 104;
-
-  const HOME = { yaw: 0.35, pitch: 0.98 };
-  const view = { w: 1, h: 1, ratio: 1, focal: 1, compact: false };
-  let extent = 100;
-
-  // Screen directions in the world: right, up and towards the viewer.
-  function axes(yaw, pitch) {
-    const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
-    return [[cy, 0, -sy], [-sy * sp, cp, -cy * sp], [sy * cp, sp, cy * cp]];
-  }
-  const along = (point, axis) => point.x * axis[0] + point.y * axis[1] + point.z * axis[2];
-  // Half the size a tilted disc covers along a screen direction, as a share of its radius.
-  const cover = (n, axis) => Math.sqrt(Math.max(0, 1 - (n[0] * axis[0] + n[1] * axis[1] + n[2] * axis[2]) ** 2));
 
   const data = window.BRAIN_DATA || {};
   const model = buildModel({ projects: data.projects || [], notes: data.notes || [], links: data.links || [] });
@@ -300,187 +217,73 @@
     return canvas;
   }
 
-  function glow(c, half, color, strength) {
+  function glow(c, half, stops) {
     const gradient = c.createRadialGradient(0, 0, 0, 0, 0, half);
-    gradient.addColorStop(0, rgba(color, strength));
-    gradient.addColorStop(0.22, rgba(color, strength * 0.42));
-    gradient.addColorStop(0.55, rgba(color, strength * 0.1));
-    gradient.addColorStop(1, rgba(color, 0));
+    for (const [at, color, alpha] of stops) gradient.addColorStop(at, rgba(color, alpha));
     c.fillStyle = gradient;
     c.fillRect(-half, -half, half * 2, half * 2);
   }
 
-  // The shape has a radius of r; the sprite leaves room around it for the glow.
+  // Card: a star with diffraction spikes. Decision: a double star. Lesson: a ringed star. Session: a plain star.
   function paintShape(c, r, type, color) {
-    const bright = rgba(mix(color, [255, 255, 255], 0.62), 1);
-    c.fillStyle = bright;
-    c.strokeStyle = bright;
-    c.beginPath();
+    c.fillStyle = c.strokeStyle = rgba(mix(color, WHITE, 0.66), 1);
+    const dot = (x, y, size) => {
+      c.beginPath();
+      c.arc(x, y, size, 0, TAU);
+      c.fill();
+    };
     if (type === "card") {
-      const long = r * 1.95;
-      const waist = r * 0.36;
+      c.beginPath();
       for (let i = 0; i < 8; i += 1) {
-        const reach = i % 2 ? waist : long;
+        const reach = r * (i % 2 ? 0.3 : 2.1);
         c.lineTo(Math.sin(i * Math.PI / 4) * reach, -Math.cos(i * Math.PI / 4) * reach);
       }
       c.fill();
-      c.beginPath();
-      c.arc(0, 0, r * 0.52, 0, TAU);
-      c.fill();
+      dot(0, 0, r * 0.6);
     } else if (type === "decision") {
-      c.moveTo(0, -r * 1.2);
-      c.lineTo(r * 0.95, 0);
-      c.lineTo(0, r * 1.2);
-      c.lineTo(-r * 0.95, 0);
-      c.fill();
+      dot(-r * 0.56, r * 0.4, r * 0.62);
+      dot(r * 0.66, -r * 0.46, r * 0.46);
     } else if (type === "lesson") {
-      c.lineWidth = r * 0.22;
-      c.arc(0, 0, r * 0.95, 0, TAU);
-      c.stroke();
+      c.lineWidth = r * 0.27;
       c.beginPath();
-      c.arc(0, 0, r * 0.22, 0, TAU);
-      c.fill();
-    } else {
-      c.arc(0, 0, r * 0.72, 0, TAU);
-      c.fill();
-    }
+      c.arc(0, 0, r * 1.02, 0, TAU);
+      c.stroke();
+      dot(0, 0, r * 0.4);
+    } else dot(0, 0, r * 0.74);
   }
 
   const SPRITE_ROOM = 5;
-  const GLOW = { card: 0.55, decision: 0.36, lesson: 0.28, session: 0.36 };
-  // In disc radii: half the width of the galaxy picture, and where its light ends.
-  const HAZE = 1.5;
-  const RIM = 1.3;
-
-  // Writes light values (0 to 255 per channel) as pixels meant for additive drawing.
-  function putLight(image, at, light, dither) {
-    const peak = Math.max(light[0], light[1], light[2]);
-    if (peak < 0.4) return;
-    const alpha = clamp(Math.round(peak + dither), 1, 255);
-    for (let i = 0; i < 3; i += 1) image.data[at + i] = light[i] / peak * 255;
-    image.data[at + 3] = alpha;
-  }
-
-  // A face-on spiral galaxy: dusty arms with dark inner lanes, a faint disc, a warm core and perhaps a bar.
-  function paintGalaxy(c, half, cluster) {
-    const { color, arms, twist, sharp, start, barred, random } = cluster;
-    const size = half * 2;
-    const image = c.createImageData(size, size);
-    const [ox, oy] = [random() * 16, random() * 40 + 10];
-    const side = Math.sign(twist) * 1.25;
-    const inner = mix(color, WARM, 0.45);
-    const light = [0, 0, 0];
-    for (let py = 0; py < size; py += 1) {
-      for (let px = 0; px < size; px += 1) {
-        const x = (px + 0.5 - half) / half * HAZE;
-        const y = (py + 0.5 - half) / half * HAZE;
-        const r = Math.hypot(x, y);
-        if (r >= RIM) continue;
-        const grain = cloud(x * 3.4 + ox, y * 3.4 + oy, 16);
-        const fine = noise(x * 21 + ox, y * 21 + oy, 64);
-        const t = r > start ? Math.pow((r - start) / (1 - start), 1 / ARM_CURVE) : 0;
-        const wave = arms * (Math.atan2(y, x) - Math.min(t, 1.5) * twist) + (grain - 0.5) * 2.6;
-        const swell = 0.5 + 0.5 * Math.cos(wave);
-        const ridge = 0.62 * Math.pow(swell, sharp) + 0.4 * swell * swell;
-        const dip = 0.5 + 0.5 * Math.cos(wave + side);
-        const lane = dip * dip * dip * dip * dip;
-        const edge = 1 - smooth(0.55, RIM, r);
-        const grown = smooth(start * 0.4, start + 0.14, r);
-        const shade = 1 - 0.75 * lane * grown * grain * 1.4;
-        const clumps = 0.12 + 2.1 * grain * grain * (0.55 + 0.9 * fine);
-        const arm = ridge * grown * edge * Math.exp(-r * 0.95) * clumps * shade;
-        const disc = Math.exp(-r * 2.3) * 0.34 * edge * shade * (0.6 + 0.8 * grain);
-        let core = r < 0.6 ? Math.exp(-r * 13) * 0.9 + Math.exp(-r * r / 0.03) * 0.38 : 0;
-        if (barred && r < 0.6) core += Math.exp(-Math.pow(x / 0.27, 4) - Math.pow(y / 0.07, 2)) * 0.42;
-        for (let i = 0; i < 3; i += 1) {
-          light[i] = Math.min(255, arm * color[i] * 0.95 + arm * arm * 60 + disc * inner[i] + core * WARM[i]);
-        }
-        putLight(image, (py * size + px) * 4, light, random() - 0.5);
-      }
-    }
-    c.putImageData(image, 0, 0);
-    c.globalCompositeOperation = "lighter";
-    const scale = half / (cluster.radius * HAZE);
-    const tints = [mix(color, WHITE, 0.45), mix(color, WARM, 0.6), color].map(tint => rgba(tint, 1));
-    for (let i = 0; i < size * 2.6; i += 1) {
-      const t = random() * 1.18;
-      const at = cluster.onArm(t, 0.8);
-      const dot = 0.7 + Math.pow(random(), 4) * 1.3;
-      c.globalAlpha = (0.14 + Math.pow(random(), 3) * 0.7) * (1.15 - t * 0.6);
-      c.fillStyle = tints[i % 3];
-      c.fillRect(at[0] * scale, at[1] * scale, dot, dot);
-    }
-  }
-
   for (const cluster of model.clusters) {
     cluster.sprites = {};
     for (const type of TYPES) {
+      // The core is bright already; its notes need edges more than glow.
+      const strength = cluster.id === null ? 0.2 : type === "card" ? 0.75 : 0.5;
       cluster.sprites[type] = [48, 200].map(size => surface(size, (c, half) => {
-        glow(c, half, cluster.color, GLOW[type]);
+        glow(c, half, [[0, cluster.color, strength], [0.2, cluster.color, strength * 0.42], [0.5, cluster.color, strength * 0.1], [1, cluster.color, 0]]);
         paintShape(c, half / SPRITE_ROOM, type, cluster.color);
       }));
     }
-    cluster.core = surface(128, (c, half) => glow(c, half, mix(cluster.color, WARM, 0.75), 0.5));
-    cluster.halo = surface(160, (c, half) => {
-      const ring = c.createRadialGradient(0, 0, 0, 0, 0, half);
-      [[0.2, 0], [0.49, 0.3], [0.53, 0.3], [0.7, 0.08], [1, 0]].forEach(([at, alpha]) => ring.addColorStop(at, rgba(cluster.color, alpha)));
-      c.fillStyle = ring;
-      c.fillRect(-half, -half, half * 2, half * 2);
-    });
-    // Drawn lying in the plane of the disc, along the same arms as the notes.
-    cluster.haze = surface(model.clusters.length > 10 ? 256 : 448, (c, half) => paintGalaxy(c, half, cluster));
-    // A few loose stars above and below the disc give it thickness when the view turns.
-    const amount = Math.round(clamp(2400 / model.clusters.length, 30, 160));
-    cluster.dust = Array.from({ length: amount }, () => {
-      const at = cluster.onArm(cluster.random() * 1.3, 0.95);
-      at[2] *= 1.6;
-      at.push(0.12 + Math.pow(cluster.random(), 3) * 0.6);
-      return at;
-    });
-    cluster.dustColor = rgba(mix(cluster.color, [255, 255, 255], 0.35), 1);
-    cluster.lit = cluster.litGoal = 1;
-    cluster.nameLit = 0;
   }
 
-  // Three depths of stars: on the far sphere, around the clusters, and between them and the viewer.
-  const skyRandom = randomFrom(7);
-  const starTints = ["#cfdbe6", "#f1dfc6", "#b4c9ea"];
-  const farStars = starTints.map((tint, i) => Array.from({ length: [3000, 900, 900][i] }, () => {
-    const y = skyRandom() * 2 - 1;
-    const angle = skyRandom() * TAU;
-    const flat = Math.sqrt(1 - y * y);
-    return [Math.cos(angle) * flat, y, Math.sin(angle) * flat, 0.12 + Math.pow(skyRandom(), 5) * 0.75, skyRandom() < 0.1 ? 1.6 : 1];
-  }));
-  const fieldStars = Array.from({ length: 460 }, () => [
-    spread(skyRandom) * 2.4, spread(skyRandom) * 1.6, spread(skyRandom) * 2.4, 0.12 + skyRandom() * 0.3,
-  ]);
-  const flare = surface(64, (c, half) => glow(c, half, [214, 226, 240], 0.5));
-
-  // The nebula band tiles sideways and is drawn as one faint pattern.
-  const NEBULA = { w: 480, h: 200 };
-  const nebula = document.createElement("canvas");
-  nebula.width = NEBULA.w;
-  nebula.height = NEBULA.h;
-  {
-    const c = nebula.getContext("2d");
-    const image = c.createImageData(NEBULA.w, NEBULA.h);
-    for (let py = 0; py < NEBULA.h; py += 1) {
-      const v = py / NEBULA.h - 0.5;
-      const edge = 1 - smooth(0.28, 0.5, Math.abs(v));
-      for (let px = 0; px < NEBULA.w; px += 1) {
-        const u = px / NEBULA.w * 8;
-        const bend = (cloud(u, 3, 8) - 0.5) * 0.32;
-        const band = Math.exp(-(((v + bend) / 0.19) ** 2)) * edge;
-        const thick = cloud(u, v * 5 + 9, 8);
-        const dark = smooth(0.42, 0.72, cloud(u + 3, v * 9 + 40, 8));
-        const light = band * (0.12 + 1.5 * thick * thick) * (1 - 0.7 * dark) * 0.36;
-        putLight(image, (py * NEBULA.w + px) * 4, mix([72, 116, 142], [158, 118, 92], smooth(0.35, 0.7, thick)).map(v => v * light),
-          skyRandom() - 0.5);
-      }
+  const flare = surface(192, (c, half) => {
+    const warm = [255, 232, 196];
+    glow(c, half, [[0, warm, 0.75], [0.1, warm, 0.3], [0.35, warm, 0.07], [1, warm, 0]]);
+    c.globalCompositeOperation = "lighter";
+    for (const [w, h] of [[1, 0.018], [0.018, 1]]) {
+      c.save();
+      c.scale(w, h);
+      glow(c, half, [[0, warm, 1], [0.4, warm, 0.45], [1, warm, 0]]);
+      c.restore();
     }
-    c.putImageData(image, 0, 0);
-  }
-  const nebulaPattern = ctx.createPattern(nebula, "repeat-x");
+  });
+
+  const bulge = surface(512, (c, half) => glow(c, half, [
+    // Bright only at the very middle, so the general lessons around it stay readable.
+    [0, [255, 240, 212], 0.9], [0.035, [255, 222, 172], 0.5], [0.1, [255, 198, 132], 0.27], [0.24, [240, 164, 100], 0.14],
+    [0.5, [190, 122, 84], 0.055], [1, [120, 80, 70], 0],
+  ]));
+
+  const shade = surface(64, (c, half) => glow(c, half, [[0, [4, 5, 8], 0.9], [0.5, [4, 5, 8], 0.72], [1, [4, 5, 8], 0]]));
 
   function glyph(type, color) {
     const canvas = document.createElement("canvas");
@@ -491,191 +294,436 @@
     const c = canvas.getContext("2d");
     c.scale(ratio, ratio);
     c.translate(10, 10);
-    paintShape(c, 4.8 * SIZE[type] / SIZE.card + (type === "card" ? 0 : 0.6), type, color);
+    paintShape(c, 4.4, type, color);
     return canvas;
   }
 
+  // ---------------------------------------------------------------- the disc, painted once
+
+  const small = Math.min(innerWidth, innerHeight) <= COMPACT && Math.max(innerWidth, innerHeight) <= 1000;
+  const paint = randomFrom(20);
+  const lattice = Float32Array.from({ length: 65536 }, () => paint());
+  function noise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    let fx = x - ix;
+    let fy = y - iy;
+    fx *= fx * (3 - 2 * fx);
+    fy *= fy * (3 - 2 * fy);
+    const row = (iy & 255) << 8;
+    const next = ((iy + 1) & 255) << 8;
+    const a = lattice[row | (ix & 255)];
+    const b = lattice[row | ((ix + 1) & 255)];
+    const c = lattice[next | (ix & 255)];
+    const d = lattice[next | ((ix + 1) & 255)];
+    return a + (b - a) * fx + (c - a + (a - b - c + d) * fx) * fy;
+  }
+  function cloud(x, y, octaves) {
+    let sum = 0;
+    let part = 0.5;
+    let total = 0;
+    for (let i = 0; i < octaves; i += 1) {
+      sum += noise(x, y) * part;
+      total += part;
+      part *= 0.55;
+      const turnedX = x * 1.62 + y * 1.18 + 17;
+      y = y * 1.62 - x * 1.18 + 31;
+      x = turnedX;
+    }
+    return sum / total;
+  }
+  const ramp = (low, high, value) => {
+    const t = clamp((value - low) / (high - low), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  // Which project's stretch lies at this radius of an arm, if any.
+  const stretchAt = (arm, r) => arm.parts.find(cluster => r >= cluster.from && r < cluster.to) || null;
+  const armNumber = turns => ((turns % model.arms.length) + model.arms.length) % model.arms.length;
+
+  const TILES = 16;
+  const REACH = 1.2;
+  const TILE = 2 * REACH * R / TILES;
+  const FIELD = small ? 640 : 1024;
+
+  function paintDisc() {
+    const YOUNG = [150, 186, 244];
+    const tints = model.arms.map(arm => Array.from({ length: 128 }, (_, i) => {
+      // Average over a short distance, so neighbouring projects blend.
+      const sum = [0, 0, 0];
+      for (let j = -4; j <= 4; j += 1) {
+        const color = stretchAt(arm, (i + j) / 127 * REACH)?.color || YOUNG;
+        for (let k = 0; k < 3; k += 1) sum[k] += (YOUNG[k] * 0.52 + color[k] * 0.48) / 9 / 255;
+      }
+      return sum;
+    }));
+    const [old, young, dark] = [0, 1, 2].map(() => new ImageData(FIELD, FIELD));
+    const starry = new Float32Array(FIELD * FIELD);
+    const cell = TAU / model.arms.length;
+    const wide = Math.min(0.4, cell * 0.16);
+    const store = (image, at, red, green, blue) => {
+      // Light is stored with its brightest channel as alpha, ready for additive drawing.
+      const r = 1 - Math.exp(-red);
+      const g = 1 - Math.exp(-green);
+      const b = 1 - Math.exp(-blue);
+      const top = Math.max(r, g, b);
+      if (top < 0.002) return;
+      image.data[at] = r / top * 255;
+      image.data[at + 1] = g / top * 255;
+      image.data[at + 2] = b / top * 255;
+      image.data[at + 3] = top * 255 + paint() - 0.5;
+    };
+    for (let j = 0; j < FIELD; j += 1) {
+      const z = (j + 0.5) / FIELD * 2 * REACH - REACH;
+      for (let i = 0; i < FIELD; i += 1) {
+        const x = (i + 0.5) / FIELD * 2 * REACH - REACH;
+        const r = Math.hypot(x, z);
+        if (r >= REACH) continue;
+        const swirl = WIND * Math.log(Math.max(r, 0.03) / 0.16);
+        // Noise is read in partly unwound coordinates, so it comes out drawn along the arms.
+        const cos = Math.cos(swirl * 0.86);
+        const sin = Math.sin(swirl * 0.86);
+        const u = x * cos + z * sin;
+        const v = z * cos - x * sin;
+        const broad = cloud(u * 4 + 40, v * 4 + 40, 3);
+        const fine = cloud(u * 13 + 90, v * 13 + 20, 5);
+        const grain = cloud(x * 24 + 70, z * 24 + 70, 3);
+        const phase = Math.atan2(z, x) - swirl + (broad - 0.5) * 0.9 + (fine - 0.5) * 0.35;
+        const turns = Math.round(phase / cell);
+        const off = phase - turns * cell;
+        const edge = 1 - ramp(0.74, 1.15, r + (broad - 0.5) * 0.4);
+        const grow = ramp(0.1, 0.3, r) * edge;
+        const ridge = Math.exp(-((off / wide) ** 2)) * grow;
+        const between = Math.exp(-(((Math.abs(off) - cell / 2) / (wide * 0.7)) ** 2)) * grow;
+        const clump = Math.max(0, fine * 1.5 + grain * 0.7 - 0.62);
+        // The lane hugs the inner side of the arm; feathers branch off it.
+        const lane = Math.exp(-(((off - wide * 1.12) / (wide * 0.36)) ** 2)) * ramp(0.12, 0.26, r) * edge;
+        const thread = Math.pow(1 - Math.abs(2 * fine - 1), 7) * ramp(0.13, 0.3, r) * edge;
+        const dust = clamp(lane * (0.35 + 1.3 * grain) + thread * (0.2 + ridge) * 0.55, 0, 1);
+
+        const at = (j * FIELD + i) * 4;
+        const smooth = (Math.exp(-r * 4.1) * 0.56 + Math.exp(-r * 11) * 0.24) * (0.72 + 0.56 * fine) * edge;
+        store(old, at, smooth * 1.04, smooth * 0.78, smooth * 0.56);
+
+        const light = (ridge * (0.13 + 1.5 * clump * clump) + between * clump * 0.16) * (1.12 - 0.5 * r) * Math.exp(-dust * 1.5);
+        const tint = tints[armNumber(turns)][Math.round(r / REACH * 127)];
+        const warm = 1 - ramp(0.16, 0.5, r);
+        store(young, at, light * (tint[0] * (1 - warm) + warm), light * (tint[1] * (1 - warm) + 0.82 * warm), light * (tint[2] * (1 - warm) + 0.62 * warm));
+        starry[j * FIELD + i] = light;
+
+        dark.data[at] = 15;
+        dark.data[at + 1] = 9;
+        dark.data[at + 2] = 8;
+        dark.data[at + 3] = dust * 178;
+      }
+    }
+    return { old, young, dark, starry };
+  }
+  const disc = paintDisc();
+
+  // Picks places in proportion to the light of the young arms.
+  function starryPlace(random, least) {
+    for (let tries = 0; tries < 4000; tries += 1) {
+      const x = random();
+      const y = random();
+      const light = disc.starry[Math.floor(y * FIELD) * FIELD + Math.floor(x * FIELD)];
+      if (light > least && random() * 0.9 < light) return [(x * 2 - 1) * REACH, (y * 2 - 1) * REACH];
+    }
+    return [0, 0];
+  }
+
+  // A layer is kept as four sheets, each cut into soft-edged tiles that do not touch. Drawing every tile with its own
+  // transform gives perspective, and the soft edges add up to the whole picture without seams.
+  function layer(size, y, image, extra) {
+    const step = size / TILES;
+    const whole = surface(size, (c, half) => {
+      if (image) {
+        const source = surface(FIELD, () => {});
+        source.getContext("2d").putImageData(image, 0, 0);
+        c.imageSmoothingQuality = "high";
+        c.drawImage(source, -half, -half, size, size);
+      }
+      c.globalCompositeOperation = "lighter";
+      if (extra) extra(c, half / REACH);
+    });
+    const soft = surface(step * 2, c => {
+      const mask = new ImageData(step * 2, step * 2);
+      const weight = i => 0.5 - 0.5 * Math.cos((i + 0.5) / step * Math.PI);
+      for (let i = 0; i < step * step * 4; i += 1) mask.data[i * 4 + 3] = 255 * weight(i % (step * 2)) * weight(Math.floor(i / (step * 2)));
+      c.putImageData(mask, 0, 0);
+    });
+    const sheets = [0, 1, 2, 3].map(part => surface(size, (c, half) => {
+      c.drawImage(whole, -half, -half);
+      c.globalCompositeOperation = "destination-in";
+      c.setTransform(1, 0, 0, 1, part & 1 ? 0 : -step, part & 2 ? 0 : -step);
+      c.fillStyle = c.createPattern(soft, "repeat");
+      c.fillRect(-step, -step, size + step * 3, size + step * 3);
+    }));
+    const tiles = [];
+    for (let j = 1; j < TILES; j += 1) {
+      for (let i = 1; i < TILES; i += 1) {
+        const x = i * TILE - REACH * R;
+        const z = j * TILE - REACH * R;
+        if (Math.hypot(x, z) < REACH * R) tiles.push({ x, z, u: (i - 1) * step, v: (j - 1) * step, sheet: sheets[(i & 1) | ((j & 1) << 1)] });
+      }
+    }
+    return { y, tiles, size: step * 2 };
+  }
+
+  const LAYER = small ? 1024 : 1536;
+  const speck = (c, x, y, size, color, alpha) => {
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.fillRect(x, y, size, size);
+  };
+  const oldLayer = layer(LAYER, -26, disc.old, (c, unit) => {
+    const colors = ["#ffd9a8", "#ffe9cf", "#f2bd8c", "#e6d7cf"];
+    for (let i = 0; i < 26000; i += 1) {
+      const r = -Math.log(1 - paint() * 0.985) * 0.27;
+      const angle = paint() * TAU;
+      if (r < 1.12) speck(c, Math.cos(angle) * r * unit, Math.sin(angle) * r * unit, 1, colors[i & 3], 0.07 + 0.42 * Math.pow(paint(), 3));
+    }
+  });
+  const youngLayer = layer(LAYER, 0, disc.young, (c, unit) => {
+    const colors = ["#dfeaff", "#bcd4ff", "#ffffff", "#ffe9d2"];
+    for (let i = 0; i < 38000; i += 1) {
+      const [x, y] = starryPlace(paint, 0.01);
+      speck(c, x * unit, y * unit, paint() < 0.06 ? 1.8 : 1, colors[i & 3], 0.08 + 0.62 * Math.pow(paint(), 3));
+    }
+  });
+  const darkLayer = layer(LAYER / 2, 14, disc.dark);
+  const cloudLayer = layer(LAYER / 2, 30, null, (c, unit) => {
+    const puffs = [[255, 104, 128], [255, 132, 140], [112, 164, 255], [132, 190, 255]].map((color, kind) => surface(96, sprite => {
+      const image = new ImageData(96, 96);
+      for (let i = 0; i < 9216; i += 1) {
+        const x = (i % 96 - 47.5) / 48;
+        const y = (Math.floor(i / 96) - 47.5) / 48;
+        const body = Math.max(0, 1 - Math.hypot(x, y));
+        const wisp = cloud(x * 3 + kind * 31 + 60, y * 3 + 60, 4);
+        image.data.set(mix(color, WHITE, Math.pow(body, 5) * 0.8), i * 4);
+        image.data[i * 4 + 3] = 255 * Math.min(1, Math.pow(body, 1.4) * Math.max(0, wisp * 2.6 - 0.75));
+      }
+      sprite.putImageData(image, 0, 0);
+    }));
+    for (let i = 0; i < 330; i += 1) {
+      const [x, y] = starryPlace(paint, 0.16);
+      if (Math.hypot(x, y) < 0.24) continue;
+      const pink = i % 5 < 2;
+      const size = (pink ? 0.018 + 0.04 * paint() ** 2 : 0.04 + 0.1 * paint() ** 2) * unit * 2;
+      c.globalAlpha = pink ? 0.26 + paint() * 0.36 : 0.1 + paint() * 0.2;
+      c.save();
+      c.translate(x * unit, y * unit);
+      c.rotate(paint() * TAU);
+      c.drawImage(puffs[(pink ? 0 : 2) + (i & 1)], -size / 2, -size / 2, size, size);
+      c.restore();
+    }
+  });
+
+  // Points that stay sharp at any distance and stand at their own heights, grouped by colour.
+  const points = [...model.clusters.map(cluster => mix(cluster.color, [226, 236, 255], 0.6)), [255, 226, 190]]
+    .map(color => ({ color: rgba(color, 1), at: [] }));
+  for (let i = 0; i < (small ? 3000 : 6500); i += 1) {
+    const [x, z] = starryPlace(paint, 0.004);
+    const r = Math.hypot(x, z);
+    const turns = Math.round((Math.atan2(z, x) - WIND * Math.log(Math.max(r, 0.05) / 0.16)) / TAU * model.arms.length);
+    const owner = stretchAt(model.arms[armNumber(turns)], r);
+    points[owner ? model.clusters.indexOf(owner) : points.length - 1].at.push([x * R, z * R, spread(paint) * 62, 0.1 + 0.75 * paint() ** 3]);
+  }
+  // Only needed while painting.
+  disc.old = disc.young = disc.dark = disc.starry = null;
+
+  const farStars = Array.from({ length: 1100 }, () => {
+    const y = paint() * 2 - 1;
+    const angle = paint() * TAU;
+    const flat = Math.sqrt(1 - y * y);
+    return [Math.cos(angle) * flat, y, Math.sin(angle) * flat, 0.1 + Math.pow(paint(), 6) * 0.8, paint() < 0.1 ? 1.6 : 1];
+  });
+
   // ---------------------------------------------------------------- camera
 
-  const camera = { x: 0, y: 0, z: 0, yaw: HOME.yaw, pitch: HOME.pitch, dist: 1000, cx: 0, cy: 0 };
-  const goal = { x: 0, y: 0, z: 0, yaw: HOME.yaw, pitch: HOME.pitch, dist: 1000, cx: 0, cy: 0 };
-  const EASED = ["x", "y", "z", "yaw", "pitch", "cx", "cy"];
-  let follow = null;
+  const view = { w: 1, h: 1, ratio: 1, focal: 1, compact: false };
+  const homePose = () => (view.compact ? { yaw: 0, pitch: 0.66, roll: -1.15 } : { yaw: 0, pitch: 0.6, roll: -0.2 });
+  const camera = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0.6, roll: 0, dist: 2000, cx: 0, cy: 0 };
+  const goal = { ...camera };
+  const EASED = ["x", "y", "z", "yaw", "pitch", "roll", "cx", "cy"];
+  const ANGLES = ["yaw", "pitch", "roll"];
+  const CLOSEST = 130;
+  const NEAR = 20;
   let atHome = true;
-  let homeDist = 1000;
-  let homeShift = [0, 0];
+  let homeDist = 2000;
+  // What the camera keeps framed when the free area changes: { notes, pose, least }.
+  let subject = null;
   let spin = 0;
-  let turn = null;
+  let clock = 0;
+  let sway = 0;
+  let lens = null;
+  let blocked = [];
 
-  // While idle the view sways instead of circling, so the overview keeps its composition.
-  const sway = () => [Math.sin(spin * 0.08) * 0.13, Math.sin(spin * 0.053) * 0.035];
+  function makeLens(c, yawShift) {
+    const yaw = c.yaw + (yawShift || 0);
+    return {
+      x: c.x, y: c.y, z: c.z, dist: c.dist, cx: c.cx, cy: c.cy, focal: view.focal,
+      cosYaw: Math.cos(yaw), sinYaw: Math.sin(yaw), cp: Math.cos(c.pitch), sp: Math.sin(c.pitch), cr: Math.cos(c.roll), sr: Math.sin(c.roll),
+    };
+  }
 
-  // The part of the window that no list, panel or control covers.
+  function project(x, y, z, out, l = lens) {
+    const dx = x - l.x;
+    const dy = y - l.y;
+    const dz = z - l.z;
+    const flat = dx * l.sinYaw + dz * l.cosYaw;
+    const depth = l.dist - (dy * l.sp + flat * l.cp);
+    out.depth = depth;
+    if (depth < NEAR) return false;
+    const scale = l.focal / depth;
+    const across = (dx * l.cosYaw - dz * l.sinYaw) * scale;
+    const down = (flat * l.sp - dy * l.cp) * scale;
+    out.sx = l.cx + across * l.cr - down * l.sr;
+    out.sy = l.cy + across * l.sr + down * l.cr;
+    out.scale = scale;
+    return true;
+  }
+
+  // Distance from the core, as a fraction of R, of the disc point seen at a screen position. Infinity above the horizon.
+  function radiusAt(sx, sy) {
+    const l = lens;
+    const a = ((sx - l.cx) * l.cr + (sy - l.cy) * l.sr) / l.focal;
+    const b = ((sy - l.cy) * l.cr - (sx - l.cx) * l.sr) / l.focal;
+    const fall = b * l.cp + l.sp;
+    if (fall < 0.02) return Infinity;
+    const far = (l.y + l.sp * l.dist) / fall;
+    const back = b * l.sp - l.cp;
+    const x = l.x + l.sinYaw * l.cp * l.dist + (l.cosYaw * a + l.sinYaw * back) * far;
+    const z = l.z + l.cosYaw * l.cp * l.dist + (l.cosYaw * back - l.sinYaw * a) * far;
+    return Math.hypot(x, z) / R;
+  }
+
   function freeArea() {
     const panelOpen = !$("panel").hidden;
-    const listOpen = !$("drop").hidden;
-    const area = { left: 0, right: view.w, top: 0, bottom: view.h - 56 };
+    const area = { left: 0, right: view.w, top: 0, bottom: view.h };
     if (view.compact) {
-      area.top = listOpen && !panelOpen ? Math.min($("drop").getBoundingClientRect().bottom, view.h * 0.6) : 56;
-      area.bottom = panelOpen ? view.h * 0.44 : view.h - 84;
+      area.top = 60;
+      area.bottom = panelOpen ? view.h * 0.44 : view.h - 88;
+      if (!panelOpen && !$("drop").hidden) area.top = Math.min($("finder").getBoundingClientRect().bottom + 8, area.bottom - 140);
     } else {
-      if (listOpen) area.left = 360;
-      if (panelOpen) area.right = view.w - 384;
+      if (!$("drop").hidden) area.left = 372;
+      if (panelOpen) area.right = view.w - 424;
+      // Too narrow for both: the panel matters more than the list.
+      if (area.right - area.left < 240) area.left = 0;
+      area.bottom -= 44;
+      area.top = 12;
     }
     return area;
   }
 
-  function aim() {
+  // Finds the distance and screen offset at which the points just fill the free area.
+  function fit(places, pose, least, pad) {
     const area = freeArea();
-    goal.cx = (area.left + area.right) / 2 + (atHome ? homeShift[0] : 0);
-    goal.cy = (area.top + area.bottom) / 2 + (atHome ? homeShift[1] : 0);
-  }
-
-  // Finds the distance at which all discs fill the intended share of the window, and how to centre them.
-  function fitHome() {
-    const area = freeArea();
-    const [w, h] = [area.right - area.left, area.bottom - area.top];
-    const boxW = view.compact ? w * 0.92 : Math.min(view.w * 0.76, w * 0.84);
-    const boxH = view.compact ? Math.min(view.h * 0.67, h * 0.92) : Math.min(view.h * 0.76, h * 0.9);
-    const [right, up, toward] = axes(HOME.yaw, homePitch());
-    for (let dist = 150, i = 0; i < 400; i += 1, dist *= 1.015) {
-      const box = [Infinity, -Infinity, Infinity, -Infinity];
-      for (const c of model.clusters) {
-        const depth = dist - along(c, toward);
-        if (depth < c.radius) {
-          box[1] = Infinity;
-          break;
-        }
-        const scale = view.focal / depth;
-        const [x, y] = [along(c, right) * scale, -along(c, up) * scale];
-        const [rx, ry] = [c.radius * scale * cover(c.n, right), c.radius * scale * cover(c.n, up)];
-        box[0] = Math.min(box[0], x - rx);
-        box[1] = Math.max(box[1], x + rx);
-        box[2] = Math.min(box[2], y - ry);
-        box[3] = Math.max(box[3], y + ry);
-      }
-      if (box[1] - box[0] > boxW || box[3] - box[2] > boxH) continue;
-      homeDist = dist;
-      homeShift = model.clusters.length ? [-(box[0] + box[1]) / 2, -(box[2] + box[3]) / 2] : [0, 0];
-      return;
+    const width = Math.max(90, area.right - area.left - pad * 2);
+    const height = Math.max(90, area.bottom - area.top - pad * 2);
+    const middle = axis => (Math.min(...places.map(p => p[axis])) + Math.max(...places.map(p => p[axis]))) / 2;
+    const found = { x: middle("x"), y: middle("y"), z: middle("z"), ...pose, dist: least, cx: 0, cy: 0 };
+    const out = {};
+    for (let i = 0; i < 140; i += 1, found.dist *= 1.03) {
+      const l = makeLens(found);
+      const box = [Infinity, Infinity, -Infinity, -Infinity];
+      const seen = places.every(p => {
+        if (!project(p.x, p.y, p.z, out, l) || out.depth < found.dist * 0.3) return false;
+        box[0] = Math.min(box[0], out.sx);
+        box[1] = Math.min(box[1], out.sy);
+        box[2] = Math.max(box[2], out.sx);
+        box[3] = Math.max(box[3], out.sy);
+        return true;
+      });
+      if (!seen || box[2] - box[0] > width || box[3] - box[1] > height) continue;
+      found.cx = (area.left + area.right - box[0] - box[2]) / 2;
+      found.cy = (area.top + area.bottom - box[1] - box[3]) / 2;
+      break;
     }
+    return found;
   }
-  const homePitch = () => (view.compact ? 1.12 : HOME.pitch);
 
-  // Adapts to a new free area.
+  const rim = Array.from({ length: 36 }, (_, i) => ({ x: Math.cos(i * TAU / 36) * R * 0.99, y: 0, z: Math.sin(i * TAU / 36) * R * 0.99 }));
+
+  function setGoal(next) {
+    // Take the short way round.
+    for (const key of ["yaw", "roll"]) camera[key] += Math.round((next[key] - camera[key]) / TAU) * TAU;
+    Object.assign(goal, next);
+  }
+
+  // Adapts to a new window or free area.
   function refit() {
-    fitHome();
-    aim();
-    if (atHome) Object.assign(goal, { pitch: homePitch(), dist: homeDist });
-    else if (selected) frameNote(selected);
+    const home = fit(rim, homePose(), 600, view.compact ? 4 : 44);
+    homeDist = home.dist;
+    if (atHome) setGoal(home);
+    else if (subject) setGoal(fit(subject.notes, subject.pose, subject.least, view.compact ? 30 : 64));
+    blocked = ["finder", "legend", "controls", "panel"].map(id => $(id).getBoundingClientRect()).filter(box => box.width);
+    namesDue = 0;
     wake();
   }
-
-  // Moves the camera so all these notes sit inside the free area.
-  function frameNotes(notes) {
-    atHome = false;
-    follow = null;
-    aim();
-    const area = freeArea();
-    const pad = view.compact ? 32 : 64;
-    const halfW = Math.max(40, (area.right - area.left) / 2 - pad) / view.focal;
-    const halfH = Math.max(40, (area.bottom - area.top) / 2 - pad) / view.focal;
-    const [yaw, pitch] = sway();
-    const [right, up, toward] = axes(goal.yaw + yaw, goal.pitch + pitch);
-    const points = notes.map(note => [along(note, right), along(note, up), along(note, toward)]);
-    const range = values => [Math.min(...values), Math.max(...values)];
-    const at = [0, 1, 2].map(i => range(points.map(p => p[i]))).map(([low, high]) => (low + high) / 2);
-    let dist = clusterDistance(notes[0].cluster) * 0.85;
-    for (let i = 0; i < 200; i += 1) {
-      const depths = points.map(p => dist - (p[2] - at[2]));
-      if (Math.min(...depths) > NEAR * 4) {
-        const [x0, x1] = range(points.map((p, j) => (p[0] - at[0]) / depths[j]));
-        const [y0, y1] = range(points.map((p, j) => (p[1] - at[1]) / depths[j]));
-        at[0] += (x0 + x1) / 2 * dist;
-        at[1] += (y0 + y1) / 2 * dist;
-        if (x1 - x0 < halfW * 2 && y1 - y0 < halfH * 2) {
-          if (Math.abs(x0 + x1) + Math.abs(y0 + y1) < 0.004) break;
-          continue;
-        }
-      }
-      dist *= 1.05;
-    }
-    goal.dist = dist;
-    ["x", "y", "z"].forEach((axis, i) => {
-      goal[axis] = right[i] * at[0] + up[i] * at[1] + toward[i] * at[2];
-    });
-    wake();
-  }
-  const frameNote = note => frameNotes([note, ...note.links.map(link => link.note)]);
 
   function goHome() {
-    follow = null;
+    subject = null;
     atHome = true;
     refit();
-    // Take the short way round after a long drift.
-    camera.yaw -= Math.round((camera.yaw - HOME.yaw) / TAU) * TAU;
-    Object.assign(goal, { x: 0, y: 0, z: 0, yaw: HOME.yaw, pitch: homePitch(), dist: homeDist });
-    wake();
   }
 
-  function flyTo(target, dist) {
-    atHome = false;
-    follow = target;
-    goal.dist = clamp(dist, 60, homeDist * 1.8);
-    aim();
-    wake();
+  // Looks inwards from outside the arm, so the core glows on the horizon.
+  function outsideYaw(cluster) {
+    if (!cluster.from) return goal.yaw;
+    const [x, z] = turned(cluster.local);
+    return Math.atan2(x, z) + 0.22;
   }
-  const clusterDistance = cluster => cluster.radius * 2.5 * view.focal / Math.max(240, Math.min(goal.cx * 2, view.h, view.w));
-  const flyToCluster = cluster => flyTo(cluster, clusterDistance(cluster));
+  function flyToCluster(cluster) {
+    atHome = false;
+    const low = view.compact ? 0.62 : 0.4;
+    subject = { notes: cluster.notes, pose: { yaw: outsideYaw(cluster), pitch: cluster.from ? low : 0.66, roll: view.compact ? -0.3 : -0.06 }, least: 330 };
+    refit();
+  }
+  function flyToNote(note) {
+    atHome = false;
+    const pose = { yaw: outsideYaw(note.cluster), pitch: view.compact ? 0.85 : 0.6, roll: view.compact ? -0.12 : -0.06 };
+    subject = { notes: [note, ...note.links.map(link => link.note)], pose, least: 430 };
+    refit();
+  }
 
   function letGo() {
-    follow = null;
+    subject = null;
     atHome = false;
   }
 
   function zoomAt(factor, px, py) {
-    const next = clamp(goal.dist * factor, 60, Math.max(goal.dist, homeDist * 1.8));
+    const next = clamp(goal.dist * factor, CLOSEST, homeDist * 1.8);
     const shift = (1 - next / goal.dist) * goal.dist / view.focal;
     goal.dist = next;
     pan((goal.cx - px) * shift, (goal.cy - py) * shift);
   }
 
   // Moves the target so the scene shifts by world units along the screen axes.
-  function pan(right, down) {
+  function pan(across, along) {
     letGo();
-    const [cy, sy, cp, sp] = [Math.cos(goal.yaw), Math.sin(goal.yaw), Math.cos(goal.pitch), Math.sin(goal.pitch)];
-    goal.x -= right * cy + down * sy * sp;
-    goal.y += down * cp;
-    goal.z -= -right * sy + down * cy * sp;
+    const l = makeLens(goal);
+    const right = across * l.cr + along * l.sr;
+    const down = along * l.cr - across * l.sr;
+    goal.x -= right * l.cosYaw + down * l.sinYaw * l.sp;
+    goal.y += down * l.cp;
+    goal.z -= down * l.cosYaw * l.sp - right * l.sinYaw;
     const far = Math.hypot(goal.x, goal.y, goal.z);
-    if (far > extent) for (const axis of ["x", "y", "z"]) goal[axis] *= extent / far;
+    if (far > R) for (const axis of ["x", "y", "z"]) goal[axis] *= R / far;
     wake();
   }
 
   function rotate(dx, dy) {
-    goal.yaw -= dx * 0.005;
-    goal.pitch = clamp(goal.pitch + dy * 0.005, -1.45, 1.45);
-    atHome = false;
+    letGo();
+    goal.yaw -= (dx * Math.cos(goal.roll) + dy * Math.sin(goal.roll)) * 0.005;
+    goal.pitch = clamp(goal.pitch + (dy * Math.cos(goal.roll) - dx * Math.sin(goal.roll)) * 0.005, 0.16, 1.5);
     wake();
-  }
-
-  function project(x, y, z, out) {
-    const dx = x - camera.x;
-    const dy = y - camera.y;
-    const dz = z - camera.z;
-    const flat = dx * turn.sy + dz * turn.cy;
-    const depth = camera.dist - (dy * turn.sp + flat * turn.cp);
-    out.depth = depth;
-    if (depth < NEAR) return false;
-    const scale = view.focal / depth;
-    out.sx = camera.cx + (dx * turn.cy - dz * turn.sy) * scale;
-    out.sy = camera.cy - (dy * turn.cp - flat * turn.sp) * scale;
-    out.scale = scale;
-    return true;
   }
 
   // ---------------------------------------------------------------- frame
 
+  const INTRO = 2;
+  let intro = null;
   let frameId = 0;
   let last = 0;
   let paused = false;
@@ -684,17 +732,14 @@
   let active = null;
   let hovered = null;
   let searching = false;
-  let labels = [];
-  let backdrop = null;
+  let typedSearch = false;
+  let dim = 1;
+  let deepAge = Infinity;
+  let namesDue = 0;
+  let wasMoving = false;
 
-  const drifting = () => !paused && !calm.matches && !selected && !held && !(searching && !follow);
-
-  // The opening flight runs once; any input hands over to the normal camera.
-  const OPENING = 2.1;
-  let opening = calm.matches ? OPENING : 0;
-  for (const kind of ["pointerdown", "wheel", "keydown", "touchstart"]) {
-    addEventListener(kind, () => { opening = OPENING; }, { capture: true, passive: true });
-  }
+  const animated = () => !paused && !calm.matches && !held;
+  const drifting = () => animated() && !selected && !hovered;
 
   function wake() {
     if (!frameId && !document.hidden) frameId = requestAnimationFrame(frame);
@@ -702,326 +747,403 @@
 
   function frame(now) {
     frameId = 0;
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    const passed = last ? (now - last) / 1000 : 1 / 60;
     last = now;
-    const moving = step(dt);
-    draw();
-    const naming = model.clusters.some(c => c.named && c.nameLit < 0.99);
-    if (moving || naming || drifting()) wake();
-    else last = 0;
+    const moving = step(Math.min(0.05, passed), Math.min(0.15, passed));
+    draw(moving, passed);
+    if (moving || animated()) wake();
+    if (!frameId) last = 0;
   }
 
-  function step(dt) {
-    const instant = calm.matches;
-    if (drifting() && !hovered) spin += dt;
-    placeNotes();
-    if (follow) for (const axis of ["x", "y", "z"]) goal[axis] = follow[axis];
-    const ease = instant ? 1 : 1 - Math.exp(-dt * (held ? 18 : 4.2));
-    let moving = false;
-    for (const key of EASED) {
-      const gap = goal[key] - camera[key];
-      if (Math.abs(gap) > (key === "yaw" || key === "pitch" ? 0.0004 : 0.05)) moving = true;
-      camera[key] += gap * ease;
-    }
-    const ratio = Math.log(goal.dist / camera.dist);
-    if (Math.abs(ratio) > 0.0006) moving = true;
-    camera.dist *= Math.exp(ratio * ease);
-    if (opening < OPENING) {
-      opening += dt;
-      const left = Math.pow(1 - Math.min(1, opening / OPENING), 3);
-      Object.assign(camera, goal);
-      camera.dist = goal.dist * Math.exp(1.35 * left);
-      camera.yaw = goal.yaw - 0.7 * left;
-      camera.pitch = goal.pitch - 0.45 * left;
-      moving = true;
-    }
-
-    const fade = instant ? 1 : 1 - Math.exp(-dt * 8);
-    const settle = item => {
-      const gap = (item.litGoal ?? item.goal) - item.lit;
-      if (Math.abs(gap) > 0.004) moving = true;
-      item.lit += gap * fade;
-    };
-    model.notes.forEach(settle);
-    model.clusters.forEach(settle);
-    for (const c of model.clusters) c.nameLit = c.named ? c.nameLit + (1 - c.nameLit) * fade : 0;
-    return moving;
+  const discAngle = () => 0.55 + spin * TURN_SPEED;
+  function turned(local) {
+    const cos = Math.cos(discAngle());
+    const sin = Math.sin(discAngle());
+    return [local[0] * cos - local[1] * sin, local[0] * sin + local[1] * cos];
   }
 
   function placeNotes() {
-    for (const c of model.clusters) {
-      const cos = Math.cos(c.phase + spin * c.speed);
-      const sin = Math.sin(c.phase + spin * c.speed);
-      c.a = c.u.map((value, i) => value * cos + c.v[i] * sin);
-      c.b = c.v.map((value, i) => value * cos - c.u[i] * sin);
-      for (const note of c.notes) toWorld(c, note.local, note);
-    }
-  }
-  function toWorld(c, at, out) {
-    out.x = c.x + c.a[0] * at[0] + c.b[0] * at[1] + c.n[0] * at[2];
-    out.y = c.y + c.a[1] * at[0] + c.b[1] * at[1] + c.n[1] * at[2];
-    out.z = c.z + c.a[2] * at[0] + c.b[2] * at[1] + c.n[2] * at[2];
+    const cos = Math.cos(discAngle());
+    const sin = Math.sin(discAngle());
+    const place = item => {
+      const [x, z, y] = item.local;
+      item.x = x * cos - z * sin;
+      item.y = y;
+      item.z = x * sin + z * cos;
+    };
+    model.clusters.forEach(place);
+    model.notes.forEach(place);
   }
 
-  function draw() {
+  function step(dt, passed) {
+    if (animated()) clock += dt;
+    if (drifting()) {
+      spin += dt;
+      // Away from the overview the camera rides along with the disc.
+      if (!atHome) {
+        const angle = dt * TURN_SPEED;
+        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+        for (const c of [camera, goal]) {
+          [c.x, c.z] = [c.x * cos - c.z * sin, c.x * sin + c.z * cos];
+          c.yaw -= angle;
+        }
+        if (subject) subject.pose.yaw -= angle;
+      }
+    }
+    placeNotes();
+    let moving = false;
+    const ease = calm.matches ? 1 : 1 - Math.exp(-dt * (held ? 18 : 3.6));
+    if (intro) {
+      intro.time += passed;
+      const t = clamp(intro.time / INTRO, 0, 1);
+      const left = Math.pow(1 - t, 3);
+      Object.assign(camera, goal);
+      camera.dist = goal.dist * Math.pow(9, left);
+      camera.pitch = goal.pitch + 0.55 * left;
+      camera.yaw = goal.yaw - 0.9 * left;
+      if (t === 1) intro = null;
+      moving = true;
+    } else {
+      for (const key of EASED) {
+        const gap = goal[key] - camera[key];
+        if (Math.abs(gap) > (ANGLES.includes(key) ? 0.0004 : 0.05)) moving = true;
+        camera[key] += gap * ease;
+      }
+      const ratio = Math.log(goal.dist / camera.dist);
+      if (Math.abs(ratio) > 0.0006) moving = true;
+      camera.dist *= Math.exp(ratio * ease);
+    }
+    const settle = (value, target, rate) => {
+      if (Math.abs(target - value) < 0.004) return target;
+      moving = true;
+      return value + (target - value) * (calm.matches ? 1 : 1 - Math.exp(-dt * rate));
+    };
+    sway = settle(sway, atHome || selected || calm.matches ? 0 : 1, 1.2);
+    dim = settle(dim, typedSearch ? 0.36 : selected ? 0.6 : 1, 5);
+    for (const note of model.notes) note.lit = settle(note.lit, note.goal, 8);
+    for (const c of model.clusters) c.lit = settle(c.lit, c.litGoal, 8);
+    return moving;
+  }
+
+  const deep = document.createElement("canvas");
+  const deepCtx = deep.getContext("2d", { alpha: false });
+  const spot = {};
+
+  function draw(moving, passed) {
     const { w, h, ratio } = view;
-    const [yaw, pitch] = [camera.yaw + sway()[0], camera.pitch + sway()[1]];
-    turn = { cy: Math.cos(yaw), sy: Math.sin(yaw), cp: Math.cos(pitch), sp: Math.sin(pitch), yaw, pitch, axes: axes(yaw, pitch) };
+    lens = makeLens(camera, sway * 0.07 * Math.sin(spin * 0.16));
+    // The disc turns slowly; while nothing else moves its soft layers need no more than about 20 frames a second.
+    deepAge += passed;
+    if (moving || held || deepAge > 0.05) {
+      drawDeep();
+      deepAge = 0;
+    }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
-    ctx.fillStyle = backdrop;
-    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(deep, 0, 0, w, h);
     ctx.globalCompositeOperation = "lighter";
     drawSky();
-    for (const cluster of model.clusters) {
-      cluster.visible = project(cluster.x, cluster.y, cluster.z, cluster);
-      drawHaze(cluster);
-    }
+    drawPoints();
     for (const note of model.notes) note.visible = project(note.x, note.y, note.z, note);
+    for (const c of model.clusters) c.visible = project(c.x, c.y, c.z, c);
     drawLinks();
-    drawDust();
     drawNotes();
     ctx.globalCompositeOperation = "source-over";
     drawMarks();
-    drawLabels();
+    drawNames(moving, passed);
     ctx.globalAlpha = 1;
     placeTip();
   }
 
-  const spot = {};
-  function drawSky() {
-    const { w, h, focal, ratio } = view;
-    // The band runs from lower left to upper right, away from the search box, and lags behind the stars.
-    const scale = Math.max(w, h) * 1.35 / NEBULA.w;
-    const [cos, sin] = [Math.cos(-0.45) * scale * ratio, Math.sin(-0.45) * scale * ratio];
-    const slide = ((turn.yaw * focal * 0.3 / scale) % NEBULA.w + NEBULA.w) % NEBULA.w;
-    const lift = (turn.pitch - homePitch()) * focal * 0.3;
-    const long = Math.hypot(w, h) / scale;
-    ctx.setTransform(cos, sin, -sin, cos, w / 2 * ratio, (h / 2 + lift) * ratio);
-    ctx.translate(-slide, -NEBULA.h / 2);
-    ctx.globalAlpha = searching ? 0.5 : 1;
-    ctx.fillStyle = nebulaPattern;
-    ctx.fillRect(slide - long, 0, long * 2, NEBULA.h);
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  function drawDeep() {
+    const c = deepCtx;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = "source-over";
+    c.globalAlpha = 1;
+    c.fillStyle = "#040508";
+    c.fillRect(0, 0, deep.width, deep.height);
+    // The arms keep step with the notes; the other layers sway around them and never drift apart.
+    const angle = discAngle();
+    c.globalCompositeOperation = "lighter";
+    drawLayer(oldLayer, angle + 0.09 * Math.sin(spin * 0.05), 0.95);
+    drawLayer(youngLayer, angle, 1);
+    drawBulge();
+    c.globalCompositeOperation = "source-over";
+    drawLayer(darkLayer, angle + 0.02 * Math.sin(spin * 0.07 + 1), 0.9);
+    c.globalCompositeOperation = "lighter";
+    drawLayer(cloudLayer, angle + 0.025 * Math.sin(spin * 0.06 + 2), 0.85);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = "source-over";
+    c.globalAlpha = 1 - dim;
+    c.fillRect(0, 0, deep.width, deep.height);
+  }
 
-    farStars.forEach((stars, i) => {
-      ctx.fillStyle = starTints[i];
-      for (const [x, y, z, light, size] of stars) {
-        const flat = x * turn.sy + z * turn.cy;
-        const depth = -(y * turn.sp + flat * turn.cp);
-        if (depth < 0.15) continue;
-        const sx = w / 2 + (x * turn.cy - z * turn.sy) / depth * focal;
-        const sy = h / 2 - (y * turn.cp - flat * turn.sp) / depth * focal;
-        if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
-        ctx.globalAlpha = light;
-        ctx.fillRect(sx, sy, size, size);
-        if (light > 0.72) ctx.drawImage(flare, sx - 9, sy - 9, 19, 19);
-      }
-    });
-    ctx.fillStyle = starTints[0];
-    for (const [x, y, z, light] of fieldStars) {
-      if (!project(x * extent, y * extent, z * extent, spot)) continue;
-      const near = camera.dist / spot.depth;
-      const size = clamp(near * 1.1, 0.7, 2.2);
-      ctx.globalAlpha = clamp(light * near, 0.05, 0.6);
-      ctx.fillRect(spot.sx, spot.sy, size, size);
+  function drawLayer({ y, tiles, size }, angle, alpha) {
+    const l = lens;
+    const r = deep.width / view.w;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    // Right, down and towards-the-viewer parts of the layer's two axes.
+    const axis = (x, z) => {
+      const flat = x * l.sinYaw + z * l.cosYaw;
+      return [x * l.cosYaw - z * l.sinYaw, flat * l.sp, flat * l.cp];
+    };
+    const a = axis(cos, sin);
+    const b = axis(-sin, cos);
+    const onScreen = d => {
+      // Perspective makes an axis that comes nearer also move away from the centre.
+      const pull = d[2] / spot.depth;
+      const across = d[0] * spot.scale;
+      const down = d[1] * spot.scale;
+      return [across * l.cr - down * l.sr + (spot.sx - l.cx) * pull, across * l.sr + down * l.cr + (spot.sy - l.cy) * pull];
+    };
+    for (const tile of tiles) {
+      const x = tile.x * cos - tile.z * sin;
+      const z = tile.x * sin + tile.z * cos;
+      if (!project(x, y, z, spot)) continue;
+      const near = clamp((spot.depth - TILE * 0.9) / (TILE * 1.4), 0, 1);
+      const reach = TILE * 1.5 * spot.scale;
+      if (!near || spot.sx < -reach || spot.sy < -reach || spot.sx > view.w + reach || spot.sy > view.h + reach) continue;
+      const p = onScreen(a);
+      const q = onScreen(b);
+      deepCtx.globalAlpha = near * alpha;
+      deepCtx.setTransform(p[0] * r, p[1] * r, q[0] * r, q[1] * r, spot.sx * r, spot.sy * r);
+      deepCtx.drawImage(tile.sheet, tile.u, tile.v, size, size, -TILE, -TILE, TILE * 2, TILE * 2);
+    }
+  }
+
+  // The core is a slightly flattened ball, so it swells above the disc when seen from low down.
+  function drawBulge() {
+    if (!project(0, 6, 0, spot)) return;
+    const r = deep.width / view.w;
+    const wide = R * 0.62 * spot.scale * r;
+    const tall = wide * (0.62 + 0.38 * lens.sp);
+    deepCtx.globalAlpha = clamp((spot.depth - 100) / 300, 0, 1);
+    deepCtx.setTransform(lens.cr, lens.sr, -lens.sr, lens.cr, spot.sx * r, spot.sy * r);
+    deepCtx.drawImage(bulge, -wide, -tall, wide * 2, tall * 2);
+  }
+
+  function drawSky() {
+    const { w, h, focal } = view;
+    const l = lens;
+    ctx.fillStyle = "#dfe4ea";
+    for (const [x, y, z, light, size] of farStars) {
+      const flat = x * l.sinYaw + z * l.cosYaw;
+      const depth = -(y * l.sp + flat * l.cp);
+      if (depth < 0.2) continue;
+      const across = (x * l.cosYaw - z * l.sinYaw) / depth * focal;
+      const down = (flat * l.sp - y * l.cp) / depth * focal;
+      const sx = w / 2 + across * l.cr - down * l.sr;
+      const sy = h / 2 + across * l.sr + down * l.cr;
+      if (sx < 0 || sy < 0 || sx > w || sy > h) continue;
+      ctx.globalAlpha = light * (0.4 + 0.6 * dim);
+      ctx.fillRect(sx, sy, size, size);
     }
   }
 
   // How strongly something at this depth shows; nearer is brighter.
-  const nearness = depth => clamp(Math.pow(camera.dist / depth, 1.4), 0.22, 1.25);
+  const nearness = depth => clamp(Math.pow(camera.dist / depth, 1.2), 0.35, 1.25);
 
-  function drawHaze(c) {
-    c.halfW = c.radius * c.scale * cover(c.n, turn.axes[0]);
-    c.halfH = c.radius * c.scale * cover(c.n, turn.axes[1]);
-    if (!c.visible) return;
-    const reach = c.radius * HAZE;
-    const strength = clamp((c.depth - reach * 0.75) / reach, 0, 1) * nearness(c.depth) * (0.25 + 0.75 * c.lit);
-    if (strength < 0.01) return;
-    // Local linear view of the disc plane, including its perspective tilt.
-    const axis = d => {
-      const flat = d[0] * turn.sy + d[2] * turn.cy;
-      const toward = (d[1] * turn.sp + flat * turn.cp) / c.depth;
-      return [
-        (d[0] * turn.cy - d[2] * turn.sy) * c.scale + (c.sx - camera.cx) * toward,
-        -(d[1] * turn.cp - flat * turn.sp) * c.scale + (c.sy - camera.cy) * toward,
-      ];
-    };
-    const a = axis(c.a);
-    const b = axis(c.b);
-    const r = view.ratio;
-    ctx.globalAlpha = Math.min(1, strength);
-    ctx.setTransform(a[0] * r, a[1] * r, b[0] * r, b[1] * r, c.sx * r, c.sy * r);
-    ctx.drawImage(c.haze, -reach, -reach, reach * 2, reach * 2);
-    ctx.setTransform(r, 0, 0, r, 0, 0);
-    const core = c.radius * c.scale * 0.8;
-    ctx.globalAlpha = Math.min(1, strength * 0.7);
-    ctx.drawImage(c.core, c.sx - core / 2, c.sy - core / 2, core, core);
-  }
-
-  function drawDust() {
-    for (const c of model.clusters) {
-      if (!c.visible && camera.dist > c.radius * 3) continue;
-      ctx.fillStyle = c.dustColor;
-      const dim = 0.3 + 0.7 * c.lit;
-      for (const at of c.dust) {
-        toWorld(c, at, spot);
-        if (!project(spot.x, spot.y, spot.z, spot)) continue;
-        const size = clamp(spot.scale * 0.95, 0.7, 1.8);
-        ctx.globalAlpha = Math.min(0.8, at[3] * nearness(spot.depth) * dim);
+  function drawPoints() {
+    const { w, h } = view;
+    const cos = Math.cos(discAngle());
+    const sin = Math.sin(discAngle());
+    for (const { color, at } of points) {
+      ctx.fillStyle = color;
+      for (const [x, z, y, light] of at) {
+        if (!project(x * cos - z * sin, y, x * sin + z * cos, spot)) continue;
+        if (spot.sx < 0 || spot.sy < 0 || spot.sx > w || spot.sy > h) continue;
+        const size = clamp(spot.scale * 1.1, 0.8, 2);
+        ctx.globalAlpha = Math.min(0.9, light * nearness(spot.depth)) * dim * clamp(spot.depth / 160, 0, 1);
         ctx.fillRect(spot.sx, spot.sy, size, size);
       }
     }
   }
 
+  // Projects the control point of the arc between two notes into `spot`.
+  function arcTop(from, to) {
+    const lift = 12 + Math.hypot(from.x - to.x, from.z - to.z) * 0.55;
+    return from.visible && to.visible && project((from.x + to.x) / 2, (from.y + to.y) / 2 + lift, (from.z + to.z) / 2, spot);
+  }
+  function arc(path, { from, to }) {
+    if (!arcTop(from, to)) return;
+    path.moveTo(from.sx, from.sy);
+    path.quadraticCurveTo(spot.sx, spot.sy, to.sx, to.sy);
+  }
+
   function drawLinks() {
-    const hush = (searching ? 0.25 : 1) * (selected ? 0.4 : 1);
-    model.inner.forEach(bend);
-    model.outer.forEach(bend);
+    const quiet = new Path2D();
+    const bright = new Path2D();
+    for (const link of model.links) {
+      const isLit = selected ? link.from === selected || link.to === selected : searching && link.from.goal === 1 && link.to.goal === 1;
+      arc(isLit ? bright : quiet, link);
+    }
+    ctx.strokeStyle = "#cddcf2";
     ctx.lineWidth = 0.8;
-    // Shorter and shorter middle parts on top of each other fade the ends without a gradient per link.
-    for (const [start, end] of model.inner.length + model.outer.length > 1500 ? LINK_PARTS.slice(1) : LINK_PARTS) {
-      for (const c of model.clusters) c.path = null;
-      for (const link of model.inner) {
-        const c = link.from.cluster;
-        if (!c.path) c.path = new Path2D();
-        trace(c.path, link, start, end);
-      }
-      for (const c of model.clusters) {
-        if (!c.path) continue;
-        ctx.strokeStyle = rgba(c.color, 1);
-        ctx.globalAlpha = 0.1 * hush * nearness(Math.max(c.depth, camera.dist * 0.5)) * (0.3 + 0.7 * c.lit);
-        ctx.stroke(c.path);
-      }
-      const path = new Path2D();
-      for (const link of model.outer) trace(path, link, start, end);
-      ctx.strokeStyle = "#9fb4c6";
-      ctx.globalAlpha = 0.06 * hush;
-      ctx.stroke(path);
-    }
-    if (!selected) return;
-    ctx.lineWidth = 1.4;
-    ctx.globalAlpha = 0.85;
-    for (const { link } of selected.links) {
-      if (!link.shown) continue;
-      const fade = ctx.createLinearGradient(link.from.sx, link.from.sy, link.to.sx, link.to.sy);
-      [[0, 0], [0.25, 1], [0.75, 1], [1, 0]].forEach(([at, alpha]) => fade.addColorStop(at, rgba(selected.cluster.color, alpha)));
-      const path = new Path2D();
-      trace(path, link, 0, 1);
-      ctx.strokeStyle = fade;
-      ctx.stroke(path);
-    }
-  }
-  const LINK_PARTS = [[0.08, 0.92], [0.18, 0.82], [0.3, 0.7]];
-
-  // Finds the control point on screen; links between clusters arch upwards.
-  function bend(link) {
-    const { from, to } = link;
-    link.shown = from.visible && to.visible;
-    if (!link.shown) return;
-    if (from.cluster === to.cluster) {
-      link.sx = (from.sx + to.sx) / 2;
-      link.sy = (from.sy + to.sy) / 2;
-      return;
-    }
-    const lift = Math.hypot(from.x - to.x, from.y - to.y, from.z - to.z) * 0.3;
-    link.shown = project((from.x + to.x) / 2, (from.y + to.y) / 2 + lift, (from.z + to.z) / 2, link);
-  }
-
-  // Adds the part of a link between two shares of its length.
-  function trace(path, link, start, end) {
-    if (!link.shown) return;
-    const { from, to } = link;
-    const x = (s, t) => (1 - s) * (1 - t) * from.sx + ((1 - s) * t + s * (1 - t)) * link.sx + s * t * to.sx;
-    const y = (s, t) => (1 - s) * (1 - t) * from.sy + ((1 - s) * t + s * (1 - t)) * link.sy + s * t * to.sy;
-    path.moveTo(x(start, start), y(start, start));
-    if (from.cluster === to.cluster) path.lineTo(x(end, end), y(end, end));
-    else path.quadraticCurveTo(x(start, end), y(start, end), x(end, end), y(end, end));
+    ctx.globalAlpha = (selected || typedSearch ? 0.05 : 0.15) * (intro ? 0.3 : 1);
+    ctx.stroke(quiet);
+    if (!selected && !searching) return;
+    ctx.strokeStyle = "rgb(" + ACCENT + ")";
+    ctx.lineWidth = 5;
+    ctx.globalAlpha = selected ? 0.14 : 0.08;
+    ctx.stroke(bright);
+    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = selected ? 0.85 : typedSearch ? 0.6 : 0.3;
+    ctx.stroke(bright);
+    if (!selected || calm.matches) return;
+    // A glint runs from the selected note to each linked one.
+    selected.links.forEach(({ note }, i) => {
+      if (!arcTop(selected, note)) return;
+      const t = (clock * 0.22 + i * 0.37) % 1;
+      const [p, q, r] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
+      const x = p * selected.sx + q * spot.sx + r * note.sx;
+      const y = p * selected.sy + q * spot.sy + r * note.sy;
+      ctx.globalAlpha = Math.sin(t * Math.PI) * 0.8;
+      ctx.drawImage(flare, x - 13, y - 13, 26, 26);
+    });
   }
 
   function noteRadius(note) {
-    return clamp(SIZE[note.type] * Math.pow(note.scale, 0.78), SIZE[note.type] * 0.5, 17);
+    const size = SIZE[note.type] * (view.compact ? 0.85 : 1);
+    return clamp(size * Math.pow(note.scale, 0.6), size * 0.55, 13);
   }
 
   function drawNotes() {
     const { w, h, ratio } = view;
+    const crowd = typedSearch ? clamp(24 / Math.max(1, matches.length), 0.35, 1) : 0;
     for (const note of model.notes) {
       if (!note.visible) continue;
-      let radius = noteRadius(note);
-      if (searching && note.goal === 1) radius *= 1 + 0.25 * note.lit;
-      const half = radius * SPRITE_ROOM;
+      const half = noteRadius(note) * SPRITE_ROOM;
       if (note.sx < -half || note.sy < -half || note.sx > w + half || note.sy > h + half) continue;
       ctx.globalAlpha = Math.min(1, nearness(note.depth) * note.lit);
       const sprite = note.cluster.sprites[note.type][half * 2 * ratio > 64 ? 1 : 0];
       ctx.drawImage(sprite, note.sx - half, note.sy - half, half * 2, half * 2);
+      if (note === selected || (crowd && note.goal === 1)) {
+        const beat = calm.matches ? 1 : 1 + 0.12 * Math.sin(clock * 2.2 + note.local[0]);
+        const reach = (note === selected ? 46 : 22 + 26 * crowd) * beat;
+        ctx.globalAlpha = note === selected ? 0.9 : 0.85 * note.lit;
+        ctx.drawImage(flare, note.sx - reach, note.sy - reach, reach * 2, reach * 2);
+      }
     }
   }
 
+  // A telescope reticle: four short ticks around the note.
   function drawMarks() {
-    for (const [note, light] of [[active, 0.7], [hovered, 0.6], [selected, 1]]) {
+    ctx.strokeStyle = "rgb(" + ACCENT + ")";
+    ctx.lineWidth = 1.5;
+    for (const [note, light] of [[active, 0.8], [hovered, 0.8], [selected, 1]]) {
       if (!note || !note.visible) continue;
-      const ring = noteRadius(note) * 2 + 5;
-      const half = ring * 1.96;
+      const inner = noteRadius(note) * 1.9 + 5;
       ctx.globalAlpha = light;
-      ctx.drawImage(note.cluster.halo, note.sx - half, note.sy - half, half * 2, half * 2);
-      ctx.strokeStyle = rgba(mix(note.cluster.color, WHITE, 0.3), 1);
-      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(note.sx, note.sy, ring, 0, TAU);
+      for (let i = 0; i < 4; i += 1) {
+        const [x, y] = [Math.cos(i * TAU / 4 + TAU / 8), Math.sin(i * TAU / 4 + TAU / 8)];
+        ctx.moveTo(note.sx + x * inner, note.sy + y * inner);
+        ctx.lineTo(note.sx + x * (inner + 7), note.sy + y * (inner + 7));
+      }
       ctx.stroke();
     }
   }
 
-  // Places for a name around its disc, as [angle, gap]: below, beside, above, then the slants, then further out.
-  const PLACES = [10, 22, 38].flatMap(gap =>
-    [4, 0, 12, 8, 2, 6, 14, 10, 1, 3, 5, 7, 9, 11, 13, 15].map(step => [step / 16 * TAU, gap]));
-  const crosses = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-  function touchesDisc(box, c) {
-    const x = (clamp(c.sx, box.x, box.x + box.w) - c.sx) / (c.halfW * 1.04);
-    const y = (clamp(c.sy, box.y, box.y + box.h) - c.sy) / (c.halfH * 1.04);
-    return x * x + y * y < 1;
-  }
+  // ---------------------------------------------------------------- project names
 
-  function drawLabels() {
-    labels = [];
+  const nameFont = () => "600 " + (view.compact ? 14 : 17) + "px " + getComputedStyle($("note-title")).fontFamily;
+  let font = "";
+  const crosses = (a, b, c, d) => {
+    const side = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  };
+  const cutsBox = (a, b, box) => crosses(a, b, { x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h })
+    || crosses(a, b, { x: box.x + box.w, y: box.y }, { x: box.x, y: box.y + box.h });
+  const overlap = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+  // Where a leader line from a point meets a box.
+  const touch = (box, at) => ({ x: clamp(at.x, box.x, box.x + box.w), y: clamp(at.y, box.y, box.y + box.h) });
+
+  // Looks for open sky near each stretch: off the disc, clear of the interface, other names and their lines.
+  function arrangeNames() {
     const area = freeArea();
-    const searchBox = { x: 0, y: 0, w: view.compact ? view.w : 360, h: view.compact ? 56 : 80 };
-    const order = model.clusters.filter(c => c.visible).sort((a, b) => a.depth - b.depth);
-    ctx.textBaseline = "alphabetic";
-    ctx.lineJoin = "round";
-    for (const c of order) {
-      const size = view.compact ? 14 : 15;
-      ctx.font = "600 " + size + "px " + getFamily();
-      const w = ctx.measureText(c.name).width + 4;
-      const h = size + 6;
-      const boxAt = ([angle, gap]) => ({
-        x: c.sx + Math.cos(angle) * (c.halfW + gap + w / 2) - w / 2,
-        y: c.sy + Math.sin(angle) * (c.halfH + gap + h / 2) - h / 2,
-        w, h, cluster: c,
-      });
-      const free = box => box.x >= area.left + 16 && box.x + w <= area.right - 16 && box.y >= Math.max(16, area.top)
-        && box.y + h <= area.bottom && !crosses(box, searchBox) && !labels.some(other => crosses(box, other))
-        && !order.some(other => touchesDisc(box, other));
-      // A cluster outside the free area gets no name. Otherwise keep the last place while it works, so names
-      // don't jump around, unless a closer one opens up.
-      const seen = c.sx > area.left && c.sx < area.right && c.sy > area.top && c.sy < area.bottom;
-      const best = seen ? PLACES.find(place => free(boxAt(place))) : null;
-      if (!c.place || !best || best[1] < c.place[1] || !free(boxAt(c.place))) c.place = best;
-      const box = best && boxAt(c.place);
-      c.named = Boolean(box);
-      if (!box) continue;
-      labels.push(box);
-      ctx.globalAlpha = c.nameLit * clamp(nearness(c.depth), 0.7, 1) * (0.35 + 0.65 * c.lit);
-      ctx.strokeStyle = "rgba(5,8,12,0.75)";
-      ctx.lineWidth = 4;
-      ctx.strokeText(c.name, box.x + 2, box.y + size);
-      ctx.fillStyle = rgba(mix(c.color, WHITE, 0.45), 1);
-      ctx.fillText(c.name, box.x + 2, box.y + size);
+    const inside = c => c.visible && c.sx > area.left && c.sx < area.right && c.sy > area.top && c.sy < area.bottom;
+    const wanted = selected ? new Set([selected.cluster, ...selected.links.map(link => link.note.cluster)]) : null;
+    const h = view.compact ? 20 : 24;
+    const placed = [];
+    const core = project(0, 0, 0, spot) ? { x: spot.sx, y: spot.sy, reach: R * 0.2 * spot.scale } : null;
+    const [stepX, stepY] = view.compact ? [9, 9] : [18, 13];
+    for (const c of model.clusters.slice().sort((a, b) => (b.to || 0) - (a.to || 0))) {
+      const had = c.box;
+      c.box = null;
+      if (!inside(c) || (wanted && !wanted.has(c))) continue;
+      const w = c.nameWidth;
+      let best = null;
+      let bestCost = Infinity;
+      for (let y = area.top + 6; y <= area.bottom - h - 4; y += stepY) {
+        for (let x = area.left + 10; x <= area.right - w - 10; x += stepX) {
+          const box = { x, y, w, h };
+          const end = touch(box, c.point);
+          let cost = Math.hypot(end.x - c.sx, end.y - c.sy);
+          if (cost < 26) continue;
+          if (had) cost += Math.min(70, Math.hypot(had.x - x, had.y - y) * 0.3);
+          if (cost >= bestCost) continue;
+          if (blocked.some(b => overlap(box, { x: b.left, y: b.top, w: b.width, h: b.height }, 8))) continue;
+          if (placed.some(o => overlap(box, o.box, 10))) continue;
+          let least = Infinity;
+          for (const px of [x, x + w / 2, x + w]) for (const py of [y, y + h]) least = Math.min(least, radiusAt(px, py));
+          if (least < 1.02) cost += 500 + 3000 * (1.02 - least);
+          if (core && Math.hypot(x + w / 2 - core.x, y + h / 2 - core.y) < core.reach + w / 2) cost += 900;
+          for (const o of placed) {
+            if (crosses(c.point, end, o.point, o.end)) cost += 260;
+            if (cutsBox(o.point, o.end, box) || cutsBox(c.point, end, o.box)) cost += 700;
+          }
+          if (cost < bestCost) [best, bestCost] = [box, cost];
+        }
+      }
+      if (!best) continue;
+      c.box = best;
+      placed.push({ box: best, point: c.point, end: touch(best, c.point) });
     }
   }
-  let family = "";
-  const getFamily = () => family || (family = getComputedStyle(document.body).fontFamily);
+
+  function drawNames(moving, passed) {
+    if (intro) return;
+    for (const c of model.clusters) c.point = { x: c.sx, y: c.sy };
+    namesDue = moving || !wasMoving ? namesDue - passed : 0;
+    wasMoving = moving;
+    if (namesDue <= 0) {
+      arrangeNames();
+      namesDue = moving ? 0.15 : 1.2;
+    }
+    ctx.font = font;
+    ctx.textBaseline = "middle";
+    const ease = calm.matches ? 1 : 1 - Math.exp(-passed * 7);
+    for (const c of model.clusters) {
+      c.nameLight = clamp((c.nameLight || 0) + (c.box ? 1 : -1) * (calm.matches ? 1 : passed * 3.5), 0, 1);
+      if (c.box) {
+        if (!c.shown) c.shown = { ...c.box };
+        c.shown.x += (c.box.x - c.shown.x) * ease;
+        c.shown.y += (c.box.y - c.shown.y) * ease;
+        if (Math.hypot(c.box.x - c.shown.x, c.box.y - c.shown.y) > 0.5 || c.nameLight < 1) wake();
+      } else if (!c.nameLight) c.shown = null;
+      else wake();
+      if (!c.shown || !c.visible) continue;
+      const { x, y, w, h } = c.shown;
+      const light = c.nameLight * (0.35 + 0.65 * c.lit);
+      const end = touch({ x: x - 5, y, w: w + 10, h }, c.point);
+      ctx.globalAlpha = light * 0.62;
+      ctx.strokeStyle = ctx.fillStyle = rgba(mix(c.color, WHITE, 0.45), 1);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(end.x, end.y);
+      ctx.lineTo(c.sx, c.sy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(c.sx, c.sy, 2.2, 0, TAU);
+      ctx.fill();
+      ctx.globalAlpha = light;
+      ctx.drawImage(shade, x - 22, y - 14, w + 44, h + 28);
+      ctx.fillStyle = rgba(mix(c.color, WHITE, 0.55), 1);
+      ctx.fillText(c.name, x, y + h / 2 + 1);
+    }
+  }
 
   // ---------------------------------------------------------------- hover and pointer
 
@@ -1040,7 +1162,7 @@
   function placeTip() {
     if (!hovered) return;
     if (!hovered.visible) return hover(null);
-    const gap = noteRadius(hovered) * 2 + 12;
+    const gap = noteRadius(hovered) * 2 + 16;
     const [w, h] = tip.box;
     const x = hovered.sx + gap + w > view.w - 8 ? hovered.sx - gap - w : hovered.sx + gap;
     const y = clamp(hovered.sy - h / 2, 8, view.h - h - 8);
@@ -1055,31 +1177,12 @@
       const gap = Math.hypot(note.sx - x, note.sy - y) - noteRadius(note);
       if (gap > reach) continue;
       const score = Math.max(0, gap) + note.depth / camera.dist * 2;
-      if (score < bestScore) {
-        best = note;
-        bestScore = score;
-      }
+      if (score < bestScore) [best, bestScore] = [note, score];
     }
     return best;
   }
-  function labelAt(x, y) {
-    // On a phone a name is a 44px target.
-    const pad = view.compact ? 12 : 2;
-    return labels.find(b => x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad)?.cluster;
-  }
-  function clusterAt(x, y) {
-    let best = null;
-    let bestGap = 1.05;
-    for (const c of model.clusters) {
-      if (!c.visible) continue;
-      const gap = Math.hypot(c.sx - x, c.sy - y) / (c.radius * c.scale);
-      if (gap < bestGap) {
-        best = c;
-        bestGap = gap;
-      }
-    }
-    return best;
-  }
+  const nameAt = (x, y) => model.clusters.find(({ shown: b, box }) => box && b
+    && x >= b.x - 8 && x <= b.x + b.w + 8 && y >= b.y - 10 && y <= b.y + b.h + 10);
 
   const pointers = new Map();
   let press = null;
@@ -1097,10 +1200,10 @@
   sky.addEventListener("pointermove", event => {
     const before = pointers.get(event.pointerId);
     if (!before) {
-      if (event.pointerType === "touch") return;
+      if (event.pointerType === "touch" || intro) return;
       const note = noteAt(event.clientX, event.clientY, 7);
       hover(note);
-      sky.classList.toggle("over", Boolean(note || labelAt(event.clientX, event.clientY)));
+      sky.classList.toggle("over", Boolean(note || nameAt(event.clientX, event.clientY)));
       return;
     }
     const now = { x: event.clientX, y: event.clientY };
@@ -1136,16 +1239,19 @@
     const again = lastTap && event.timeStamp - lastTap.time < 350 && Math.hypot(x - lastTap.x, y - lastTap.y) < 24;
     if (again) {
       // The first tap may already have moved the view, so use what was under it then.
-      if (lastTap.cluster) flyToCluster(lastTap.cluster);
+      if (lastTap.cluster) {
+        closeNote();
+        flyToCluster(lastTap.cluster);
+      }
       lastTap = null;
       return;
     }
-    const note = noteAt(x, y, event.pointerType === "touch" ? 20 : 7);
-    const label = labelAt(x, y);
-    lastTap = { x, y, time: event.timeStamp, cluster: note?.cluster || label || clusterAt(x, y) };
+    const named = nameAt(x, y);
+    const note = named ? null : noteAt(x, y, event.pointerType === "touch" ? 16 : 7);
+    lastTap = { x, y, time: event.timeStamp, cluster: named || (note || noteAt(x, y, 60))?.cluster };
     if (note) openNote(note);
-    else if (label) flyToCluster(label);
     else closeNote();
+    if (named) flyToCluster(named);
   }
   sky.addEventListener("pointerup", release);
   sky.addEventListener("pointercancel", release);
@@ -1184,40 +1290,13 @@
   let shown = PAGE;
   let dismissed = true;
   let flight = 0;
+  let dropRoom = 0;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
-  }
-
-  // Appends text with the start of each matching word in a <mark>; everything stays a text node.
-  function marked(node, text, terms) {
-    let done = 0;
-    for (const { 0: word, index } of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
-      const folded = fold(word);
-      const term = terms.filter(item => folded.startsWith(item)).sort((a, b) => b.length - a.length)[0];
-      if (!term) continue;
-      // Folding can change the length, so count in the original letters.
-      let end = 0;
-      while (end < word.length && fold(word.slice(0, end)).length < term.length) end += 1;
-      node.append(text.slice(done, index), el("mark", "", word.slice(0, end)));
-      done = index + end;
-    }
-    node.append(text.slice(done));
-    return node;
-  }
-
-  // The words around a match, for a note whose title doesn't show why it was found.
-  function excerpt(text, terms) {
-    for (const { 0: word, index } of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
-      if (!terms.some(term => fold(word).startsWith(term))) continue;
-      const start = index < 40 ? 0 : text.indexOf(" ", index - 32) + 1;
-      const end = start + 96 >= text.length ? text.length : text.lastIndexOf(" ", start + 96);
-      return (start ? "… " : "") + text.slice(start, Math.max(end, index + word.length)) + (end < text.length ? " …" : "");
-    }
-    return "";
   }
 
   const WEIGHT = { title: 8, tags: 5, project: 4, type: 3, text: 1 };
@@ -1246,31 +1325,51 @@
     return hits.sort((a, b) => b.score - a.score || newerFirst(a.note, b.note)).map(hit => hit.note);
   }
 
-  let matches = [];
-  // Matches, or the open note and the notes linked to it, stay bright; the rest go quiet.
-  function light() {
-    const lit = new Set(searching ? matches : []);
-    if (selected) for (const note of [selected, ...selected.links.map(link => link.note)]) lit.add(note);
-    const rest = searching ? 0.1 : selected ? 0.38 : 1;
-    for (const note of model.notes) note.goal = lit.has(note) ? 1 : rest;
-    for (const c of model.clusters) c.litGoal = rest === 1 || c.notes.some(note => note.goal === 1) ? 1 : rest === 0.1 ? 0 : 0.4;
-    wake();
+  // How much of the start of a word was searched for, as a length in the original text; 0 when it does not match.
+  function matchLength(word, terms) {
+    const folded = fold(word);
+    const term = terms.filter(t => folded.startsWith(t)).sort((a, b) => b.length - a.length)[0];
+    if (!term) return 0;
+    let length = 1;
+    while (length < word.length && fold(word.slice(0, length)).length < term.length) length += 1;
+    return length;
+  }
+  const WORD = /[\p{L}\p{N}\p{M}]+/gu;
+  function marked(node, text, terms) {
+    let done = 0;
+    for (const { 0: word, index } of terms.length ? text.matchAll(WORD) : []) {
+      const length = matchLength(word, terms);
+      if (!length) continue;
+      node.append(text.slice(done, index), el("mark", "", text.slice(index, index + length)));
+      done = index + length;
+    }
+    node.append(text.slice(done));
+    return node;
+  }
+  function excerpt(note, terms) {
+    const text = String(note.raw.text || "").replace(/\s+/g, " ");
+    const hit = [...text.matchAll(WORD)].find(({ 0: word }) => matchLength(word, terms));
+    if (!hit) return T.tags + ": " + note.tags.join(", ");
+    const from = hit.index < 40 ? 0 : text.indexOf(" ", hit.index - 34) + 1;
+    return (from ? "… " : "") + text.slice(from, from + 96).trim() + (from + 96 < text.length ? " …" : "");
   }
 
+  let matches = [];
   function search(move) {
     clearTimeout(flight);
     const terms = wordsOf(query.value);
     matches = findNotes(terms);
     searching = Boolean(terms.length || scope);
-    light();
+    typedSearch = terms.length > 0;
+    const lit = new Set(matches);
+    for (const note of model.notes) note.goal = !searching || lit.has(note) ? 1 : typedSearch ? 0.12 : 0.45;
+    for (const c of model.clusters) c.litGoal = !searching || c.notes.some(note => note.goal === 1) ? 1 : 0;
     shown = PAGE;
     setActive(terms.length && matches.length ? 0 : -1, false);
     renderList();
     list.scrollTop = 0;
-    if (move && terms.length && matches.length) {
-      const best = matches.slice(0, 6);
-      flight = setTimeout(() => frameNotes(best), calm.matches ? 0 : 260);
-    }
+    // Matches flare all over the galaxy, so show it whole.
+    if (move && terms.length && !scope) goHome();
     wake();
   }
 
@@ -1278,7 +1377,6 @@
     const terms = wordsOf(query.value);
     const typed = terms.length > 0;
     const open = !dismissed && (document.activeElement === query || typed || Boolean(scope));
-    const changed = drop.hidden === open;
     drop.hidden = !open;
     query.setAttribute("aria-expanded", String(open));
     $("clear").hidden = !query.value;
@@ -1302,12 +1400,11 @@
       item.setAttribute("role", "option");
       if (option.note) {
         const { note } = option;
-        const meta = [note.cluster.name, T.types[note.type], showDate(note.raw.date)].join(" · ");
-        item.append(glyph(note.type, note.cluster.color), marked(el("span"), note.title, terms));
-        const why = typed && !terms.every(term => (note.find.title + note.find.project + note.find.type).includes(" " + term))
-          ? excerpt(String(note.raw.text || ""), terms) : "";
-        if (why) item.append(marked(el("span", "why"), why, terms));
-        item.append(marked(el("span", "meta"), meta, terms));
+        const title = marked(el("span"), note.title, terms);
+        const meta = marked(el("span", "meta"), [note.cluster.name, T.types[note.type], showDate(note.raw.date)].join(" · "), terms);
+        item.append(glyph(note.type, note.cluster.color), title, meta);
+        // Show where the word is when neither line above has it.
+        if (terms.length && !item.querySelector("mark")) item.append(marked(el("span", "excerpt"), excerpt(note, terms), terms));
       } else if (option.cluster) {
         const { cluster } = option;
         item.append(glyph("session", cluster.color), el("span", "", cluster.name), el("span", "meta", T.inScope(cluster.notes.length)));
@@ -1317,7 +1414,12 @@
     }));
     list.hidden = !options.length;
     markActive(false);
-    if (changed) refit();
+    // The list grows and shrinks with the results; keep the view clear of it.
+    const room = open ? Math.round($("finder").getBoundingClientRect().height) : 0;
+    if (room !== dropRoom) {
+      dropRoom = room;
+      refit();
+    }
   }
 
   function markActive(scroll) {
@@ -1335,7 +1437,7 @@
     clearTimeout(flight);
     markActive(true);
     const option = options[index];
-    if (option?.note) flight = setTimeout(() => frameNotes([option.note]), calm.matches ? 0 : 120);
+    if (option?.note) flight = setTimeout(() => flyToNote(option.note), calm.matches ? 0 : 120);
     wake();
   }
 
@@ -1362,7 +1464,10 @@
 
   function clearSearch() {
     if (query.value) query.value = "";
-    else scope = null;
+    else if (scope) {
+      scope = null;
+      goHome();
+    }
     search(false);
   }
 
@@ -1399,6 +1504,7 @@
   $("scope").addEventListener("click", () => {
     scope = null;
     search(false);
+    goHome();
     query.focus();
   });
 
@@ -1417,8 +1523,12 @@
   // ---------------------------------------------------------------- note panel
 
   let returnTo = null;
+  let returnHome = false;
   function openNote(note) {
-    if (!selected) returnTo = document.activeElement;
+    if (!selected) {
+      returnTo = document.activeElement;
+      returnHome = atHome;
+    }
     selected = note;
     hover(null);
     $("note-kind").replaceChildren(glyph(note.type, note.cluster.color), el("span", "", T.types[note.type]));
@@ -1442,9 +1552,7 @@
     $("panel").hidden = false;
     $("panel").scrollTop = 0;
     document.body.classList.add("panel-open");
-    clearTimeout(flight);
-    light();
-    frameNote(note);
+    flyToNote(note);
     $("note-title").focus({ preventScroll: true });
     wake();
   }
@@ -1453,10 +1561,11 @@
     if (!selected) return;
     const inside = $("panel").contains(document.activeElement);
     selected = null;
-    light();
     $("panel").hidden = true;
     document.body.classList.remove("panel-open");
-    aim();
+    if (scope && !typedSearch) flyToCluster(scope);
+    else if (returnHome) goHome();
+    else refit();
     if (inside) (returnTo?.isConnected ? returnTo : sky).focus({ preventScroll: true });
     wake();
   }
@@ -1473,10 +1582,14 @@
     showMotion();
     wake();
   });
-  $("reset").addEventListener("click", goHome);
+  $("reset").addEventListener("click", () => {
+    closeNote();
+    goHome();
+  });
   calm.addEventListener("change", () => {
+    if (calm.matches) skipIntro();
     showMotion();
-    wake();
+    refit();
   });
 
   function resize() {
@@ -1487,12 +1600,16 @@
     view.compact = view.w <= COMPACT;
     sky.width = Math.round(view.w * view.ratio);
     sky.height = Math.round(view.h * view.ratio);
-    backdrop = ctx.createRadialGradient(view.w * 0.55, view.h * 0.45, 0, view.w * 0.55, view.h * 0.45, Math.hypot(view.w, view.h) * 0.62);
-    backdrop.addColorStop(0, "#0a1118");
-    backdrop.addColorStop(0.55, "#070c12");
-    backdrop.addColorStop(1, "#04070a");
-    placeClusters(model.clusters);
-    placeNotes();
+    // The soft layers gain nothing from more pixels than this.
+    const share = Math.min(view.ratio, Math.max(0.6, Math.sqrt(1.7e6 / (view.w * view.h))));
+    deep.width = Math.round(view.w * share);
+    deep.height = Math.round(view.h * share);
+    deepAge = Infinity;
+    font = ctx.font = nameFont();
+    for (const c of model.clusters) {
+      c.nameWidth = ctx.measureText(c.name).width;
+      c.shown = c.box = null;
+    }
     refit();
   }
   addEventListener("resize", resize);
@@ -1502,6 +1619,14 @@
     last = 0;
     wake();
   });
+
+  function skipIntro() {
+    if (!intro) return;
+    intro = null;
+    Object.assign(camera, goal);
+    wake();
+  }
+  for (const type of ["pointerdown", "wheel", "keydown", "input"]) addEventListener(type, skipIntro, { capture: true, passive: true });
 
   document.documentElement.lang = LANG;
   document.title = T.pageTitle;
@@ -1513,10 +1638,13 @@
     item.append(glyph(type, LOOSE_COLOR), el("span", "", T.types[type]));
     return item;
   }));
+  for (const c of model.clusters) c.lit = c.litGoal = 1;
+  placeNotes();
   showMotion();
   resize();
   renderList();
   Object.assign(camera, goal);
+  if (!calm.matches) intro = { time: 0 };
   if (!model.notes.length) {
     $("status").textContent = T.empty;
     drop.hidden = false;
