@@ -4,7 +4,7 @@
 // original's size and times. So the catalog can always be rebuilt, and after a crash the newest source file wins.
 import { createHash, randomUUID } from "node:crypto";
 import {
-  closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync,
+  closeSync, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync,
   statSync, utimesSync, writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -16,6 +16,7 @@ import { words } from "./text.mjs";
 
 const SCHEMA = 1;
 const CATALOG = "catalog.json";
+const JOINED = "joined.json";
 const SOURCES = "sources";
 const DERIVED = "derived";
 const LOCK = "lock";
@@ -27,14 +28,15 @@ const BUSY = ["EPERM", "EACCES", "EBUSY"];
 const RETRY_MS = [20, 50, 100];
 
 // These kinds mirror their originals. Anything else, such as a session, outlives its original.
-const MIRRORED = ["card", "lesson", "folder"];
+const MIRRORED = ["card", "lesson", "folder", "memory"];
 const DATA_DIR_KINDS = ["card", "lesson"];
 
 const SOURCE_FILE = /^([0-9a-f]{16})-[0-9a-f]{16}\.json$/;
 const SOURCE_TEMP = /^[0-9a-f]{16}-[0-9a-f]{16}\.json\.\d+\.tmp$/;
 const SOURCE_BAD = /^[0-9a-f]{16}-[0-9a-f]{16}\.json\.bad$/;
 const CATALOG_TEMP = /^catalog\.json\.\d+\.tmp$/;
-const OTHER_FILES = /^(?:(?:server\.json|open-[0-9a-f]{16}\.html)(?:\.\d+\.tmp)?|lock\.[0-9a-f-]+\.old)$/;
+const OTHER_FILES =
+  /^(?:(?:server\.json|joined\.json|open-[0-9a-f]{16}\.html)(?:\.\d+\.tmp)?|joined\.json\.bad|lock\.[0-9a-f-]+\.old)$/;
 
 const MIN_OVERLAP = 0.6;
 const MAX_COMPARISONS = 1_000_000;
@@ -658,6 +660,50 @@ export async function openStore(dir) {
       warnings = [];
       return updated.result;
     },
+  };
+}
+
+// ---- Joined projects ----
+
+const isJoinedProject = project => isObject(project) &&
+  [project.id, project.name].every(value => typeof value === "string" && value.trim()) &&
+  (project.memory === null || typeof project.memory === "string");
+
+/** The projects that joined the brain as [{ id, name, memory }], or null if the list is damaged. Never writes. */
+export async function readJoined(dir) {
+  let text;
+  try {
+    text = await readText(join(resolve(dir), JOINED));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  const projects = parseIndexFile(text)?.projects;
+  return Array.isArray(projects) && projects.every(isJoinedProject) ? projects : null;
+}
+
+/** Expects the caller to hold the lock. */
+export function writeJoined(dir, projects) {
+  const root = resolve(dir);
+  requireLock(root);
+  writeAtomic(join(root, JOINED), JSON.stringify({ schema: SCHEMA, projects }), { mode: FILE_MODE });
+}
+
+/**
+ * Reads the joined projects as { projects, warnings } and repairs a damaged list. Expects the caller to hold the lock.
+ * Taking a damaged list for an empty one would empty the index, so the projects in the index count as joined.
+ */
+export async function loadJoined(dir) {
+  const root = resolve(dir);
+  requireLock(root);
+  const known = await readJoined(root);
+  if (known) return { projects: known, warnings: [] };
+  const projects = (await openStore(root)).projects().map(({ id, name }) => ({ id, name, memory: null }));
+  copyFileSync(join(root, JOINED), join(root, JOINED + ".bad"));
+  writeJoined(root, projects);
+  return {
+    projects,
+    warnings: [`The list of joined projects was damaged. It was kept as ${JOINED}.bad and rebuilt from the index.`],
   };
 }
 
