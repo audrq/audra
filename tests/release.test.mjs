@@ -32,6 +32,7 @@ test("the package, plugin and marketplace describe the same release", () => {
     .map(key => [key, plugin[key]]));
   assert.deepEqual(json(".antigravity-plugin/plugin.json"), shared);
   assert.deepEqual(json(".codex-plugin/plugin.json"), { ...shared, skills: "./skills/", hooks: {} });
+  assert.deepEqual(json(".cursor-plugin/plugin.json"), { ...shared, hooks: {} });
   // Antigravity's converter would pick these up and run a bare node.
   for (const file of ["plugin.json", "hooks.json"]) assert.ok(!fs.existsSync(path.join(root, file)), file);
 });

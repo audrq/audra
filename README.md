@@ -2,13 +2,13 @@
 
 [Türkçe](README.tr.md)
 
-Audra helps Claude Code, Codex and Antigravity plan a job, choose a model for each task and look up past fixes when work stalls.
+Audra helps Claude Code, Codex, Antigravity and other coding agents plan a job, choose a model for each task and look up past fixes when work stalls.
 
 A quick file search and a security review need different levels of attention. Audra makes those choices explicit and keeps useful fixes close at hand without loading a notebook into every conversation.
 
 ## Install
 
-You need Claude Code, Codex or Antigravity, and Node.js 18 or newer on your PATH. There are no package dependencies. Project cards also need Git 2.31 or newer.
+You need Claude Code, Codex, Antigravity or one of the [other apps](#cursor-grok-build) below, and Node.js 18 or newer on your PATH. There are no package dependencies. Project cards also need Git 2.31 or newer.
 
 **On Windows**, consider Developer Mode before you start. It lets programs create symbolic links without administrator rights, which some Git projects and developer tools need. Audra works without it. To turn it on, open Settings, search for "Developer settings" and switch on Developer Mode. It loosens a Windows safeguard, so the choice is yours. Audra only tells you whether it's on.
 
@@ -42,17 +42,56 @@ git clone https://github.com/audrq/audra
 agy plugin install ./audra
 ```
 
+### Cursor (Grok Build)
+
+**Not tried yet.** The steps in this section and the next three come from the vendors' docs or are general advice. None of these apps has been tested with Audra. If you're also using Audra elsewhere, update it there to 0.7.0 first, because older versions can't read a config that names one of these apps.
+
+Clone the repository into the local plugin folder. It has to be a real folder, since a link to a folder elsewhere is skipped.
+
+```sh
+git clone https://github.com/audrq/audra "$HOME/.cursor/plugins/local/audra"
+```
+
+Then run "Developer: Reload Window" and check **Customize**. Start setup from `/`. Enterprise admins may block local plugins. The `grok` terminal app also reads Claude Code plugins, so it may pick up an Audra installed there.
+
+### GitHub Copilot CLI
+
+**Not tried yet.** Run these commands in your terminal, then ask Copilot to run the Audra setup skill.
+
+```sh
+copilot plugin marketplace add audrq/audra
+copilot plugin install audra@audra
+```
+
+### OpenCode
+
+**Not tried yet.** Clone the whole repository.
+
+```sh
+git clone https://github.com/audrq/audra "$HOME/audra"
+```
+
+Add its skill folder to the `skills` array in `opencode.json`, then ask for the Audra setup skill. Keep the `~`, since relative paths there start from the working directory.
+
+```json
+{ "skills": ["~/audra/skills"] }
+```
+
+### Other apps that read Agent Skills
+
+**Not tried yet.** Clone the whole repository and point the app at its `skills/` folder. Check the app's docs for how. Don't copy only the skill folders, and don't use `npx skills add`, which does that. The skills need both the `scripts/` and `hooks/` folders next to them.
+
 ## Setup
 
 Setup checks CLI versions and, on Windows, Developer Mode. Then it asks one step at a time.
 
-1. **App.** Claude Code, Codex or Antigravity.
+1. **App.** Claude Code, Codex, Antigravity, Cursor (Grok Build), GitHub Copilot CLI, OpenCode or another app.
 2. **Way of working.** With `single`, the session does all the work itself. With `subagents`, work goes to subagents and your other tools.
-3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. The app you're setting up is always on.
-4. **Advisor.** Claude, Codex or Gemini. The advisor reviews the plan and does the final check.
+3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code you have. Claude Code, Codex or Antigravity is always on when you set up there. The other apps aren't memberships.
+4. **Advisor.** Claude, Codex, Gemini or the app's own main session. The advisor reviews the plan and does the final check.
 5. **Checks.** Claude Code only. The six checks below.
 
-In `subagents` mode, setup also writes a worker table that shows which of your tools suits each kind of work. Each app keeps its own way of working and advisor. The tool list, project cards and lessons are shared. Setup leaves `CLAUDE.md` and `settings.json` alone. Run it again to change any choice.
+In `subagents` mode, setup also writes a worker table that shows which of your tools suits each kind of work. In the newer apps it also lists the app's own subagents, with models read from the app. Each app keeps its own way of working and advisor. The tool list, project cards and lessons are shared. Setup leaves `CLAUDE.md` and `settings.json` alone. Run it again to change any choice.
 
 The advisor doesn't have to be the app you work in. If you use Codex with Claude as advisor, Codex asks a suitable Claude model to review larger plans and results. The advisor only gives advice, and small jobs skip it.
 
@@ -63,9 +102,11 @@ The advisor doesn't have to be the app you work in. If you use Codex with Claude
 - [`/audra:introduce`](skills/introduce/SKILL.md) reads a project once and saves a project card. Workers read it before they change the project.
 - [`/audra:lessons`](skills/lessons/SKILL.md) searches your own notes when you're stuck and records verified fixes. The notebook starts empty.
 
-In Codex and Antigravity, ask for these skills by name.
+Outside Claude Code, ask for these skills by name.
 
-All six hook checks are optional and stay silent until there's a valid configuration. They work only in Claude Code. In Codex and Antigravity the skills guide the same steps, but nothing blocks a call.
+The planning skill also names things so you can tell them apart. Tasks show their model and effort, a background command that uses no model is named by what it does, and the session gets a title when the app can set one. Otherwise Audra suggests one at the end. It never replaces a title you chose.
+
+All six hook checks are optional and stay silent until there's a valid configuration. They work only in Claude Code. In the other apps the skills guide the same steps, but nothing blocks a call.
 
 | Check | When it acts |
 |---|---|
@@ -122,11 +163,18 @@ agy plugin install ./audra
 
 To uninstall in Antigravity, run only the `agy plugin uninstall audra` line. In Codex, use its own plugin manager.
 
+For the apps that haven't been tried, update like this.
+
+- **Cursor (Grok Build):** run `git -C "$HOME/.cursor/plugins/local/audra" pull` and reload the window. To uninstall, delete that folder.
+- **GitHub Copilot CLI:** run `copilot plugin update audra`. Check the app's help for uninstalling.
+- **OpenCode:** run `git -C "$HOME/audra" pull`. To uninstall, remove the entry from `opencode.json`.
+- **Other apps:** pull in the folder you cloned. To uninstall, remove the setting you added.
+
 Your config, lessons and cards survive updates and uninstall. Remove the data directory separately if you no longer need them.
 
 ## Limits and credits
 
-Audra is a young project, tested on Windows so far. Shell detection can miss unusual commands. The hooks are workflow aids and cannot enforce security boundaries.
+Audra is a young project, tested on Windows so far. Cursor (Grok Build), GitHub Copilot CLI, OpenCode and other Agent Skills apps haven't been tried. The checks also stay silent if Claude Code inherits the environment variables those apps set. Shell detection can miss unusual commands. The hooks are workflow aids and cannot enforce security boundaries.
 
 [Superpowers](https://github.com/obra/superpowers) inspired the clarification and debugging habits. [delegate-skills](https://github.com/amElnagdy/delegate-skills) inspired the delegation workflow.
 

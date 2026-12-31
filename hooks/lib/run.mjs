@@ -2,6 +2,11 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.mjs";
 
+// Other apps load these hooks too and set one of these. Codex sets PLUGIN_ROOT.
+export const OTHER_APP_VARS = [
+  "PLUGIN_ROOT", "CURSOR_PLUGIN_ROOT", "CURSOR_VERSION", "GROK_PLUGIN_ROOT", "GROK_HOOK_EVENT", "COPILOT_PLUGIN_DATA",
+];
+
 // Hooks only give advice or deny a specific action. Any error leaves Claude alone.
 export async function runHook(url, handler) {
   try {
@@ -10,8 +15,8 @@ export async function runHook(url, handler) {
     process.stdin.setEncoding("utf8");
     let raw = "";
     for await (const chunk of process.stdin) raw += chunk;
-    // Codex loads these hooks too and sets PLUGIN_ROOT. Its transcripts differ, so stay silent there.
-    if (process.env.PLUGIN_ROOT) return;
+    // The checks are written for Claude Code, so stay silent everywhere else.
+    if (OTHER_APP_VARS.some(name => process.env[name])) return;
     const input = JSON.parse(raw.replace(/^\uFEFF/, ""));
     if (!input || typeof input !== "object" || input.agent_id) return;
     const config = loadConfig();

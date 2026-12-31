@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { OTHER_APP_VARS } from "../hooks/lib/run.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
 export const defaults = {
@@ -23,7 +24,9 @@ export function fixture(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, "audra");
   const state = path.join(dir, "state");
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, AUDRA_HOME: "", AUDRA_STATE: state, PLUGIN_ROOT: "" };
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, AUDRA_HOME: "", AUDRA_STATE: state };
+  // The tests may run inside one of the apps where the hooks stay silent.
+  for (const key of Object.keys(env)) if (OTHER_APP_VARS.includes(key.toUpperCase())) delete env[key];
   fs.mkdirSync(home);
 
   function configure(values = {}) {

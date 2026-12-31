@@ -5,15 +5,15 @@ description: Use before starting a project, feature or behavior change, before d
 
 # Plan and review the work
 
-Reply in the user's language. **Read `config.json` first.** Look in `AUDRA_HOME` if set, otherwise in `<CLAUDE_CONFIG_DIR>/audra` or, by default, `~/.claude/audra`. Use the [setup schema](../setup/SKILL.md). If the file is missing or invalid, use the **Claude only** column and mention `/audra:setup` once (in Codex and Antigravity, users ask for the Audra setup skill by name). Continue with the task.
+Reply in the user's language. **Read `config.json` first.** Look in `AUDRA_HOME` if set, otherwise in `<CLAUDE_CONFIG_DIR>/audra` or, by default, `~/.claude/audra`. Use the [setup schema](../setup/SKILL.md). If the file is missing or invalid, use the **Claude only** column and mention `/audra:setup` once (outside Claude Code, users ask for the Audra setup skill by name). Continue with the task.
 
-Then read `hosts.<current app>`, where the app is `claude`, `codex` or `agy`:
+Then read `hosts.<current app>`, where the app is `claude`, `codex`, `agy`, `cursor`, `copilot`, `opencode` or `other`:
 
-- **No entry or no config:** in Claude Code, follow this skill as written. In Codex or Antigravity, work in the session as in `single` and suggest running setup once.
+- **No entry or no config:** in Claude Code, follow this skill as written. In any other app, work in the session as in `single` and suggest running setup once.
 - **`single`:** do all the work in this session. Skip choosing workers, the quota check and the project card. The [advisor](#ask-the-advisor) step still applies when the advisor is another tool.
-- **`subagents`:** delegate with the app's own subagents or the enabled external CLIs. In Claude Code use Agent. In Codex use `spawn_agent` with an explicit model and reasoning effort. In Antigravity use its subagents.
+- **`subagents`:** delegate with the app's own subagents or the enabled external CLIs. In Claude Code use Agent. In Codex use `spawn_agent` with an explicit model and reasoning effort. In any other app use its own subagents, with models read from that app; if it has none, do that work in the session. Cursor takes an effort with the model ID, as `<model>[effort=<level>]`. OpenCode agents take `provider/model#variant`.
 
-Use only tools the user enabled in `tools`. A missing `tools.claude` means Claude is on. Choose the enabled tool best suited to the job; between equally suitable tools, prefer the one with more remaining quota, and use `codePreference` only to break ties. For other tasks, consider the external column only if a listed tool is enabled and suitable. Otherwise use the Claude column. If no available tool can do the work, say what is missing.
+Use only tools the user enabled in `tools`. A missing `tools.claude` means Claude is on. In `cursor`, `copilot`, `opencode` and `other`, the app's own subagents can be used even though they are not in `tools`, and their quota counts as unknown. Choose the enabled tool best suited to the job; between equally suitable tools, prefer the one with more remaining quota, and use `codePreference` only to break ties. For other tasks, consider the external column only if a listed tool is enabled and suitable. Otherwise use the Claude column. If no available tool can do the work, say what is missing.
 
 Follow the user's and project's rules throughout. This skill grants no permission to send data, change files, commit, push, merge, delete or publish. Pass the same limits to every worker.
 
@@ -72,7 +72,7 @@ Before distributing work, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/quota.mjs"` a
 
 - Pick the tool that fits the job best. Between equally suitable enabled tools, choose the one with more remaining quota instead of waiting for one tool to run out, and use `codePreference` only to break ties. Never assign new work to a tool marked `LOW`; use another suitable enabled tool instead.
 - When distributing multiple tasks, split them across suitable enabled tools according to their remaining capacity.
-- If no suitable enabled tool has remaining capacity, stop and tell the user the earliest reset time shown.
+- If neither a suitable enabled tool nor the app's own subagent or session can do the task, stop and tell the user the earliest reset time shown.
 - If a tool reports `unavailable`, never guess its remaining capacity.
 - When remaining capacity changes the chosen tool, note the reason on that line in the task list.
 - Checking remaining capacity never grants permission to send data to another tool that the user hasn't enabled or approved.
@@ -93,19 +93,23 @@ Map these levels to what the selected model supports. If insufficient effort cau
 
 A model choice written for this project, in its rule files or project card, comes before the general `codePreference`. It never enables a tool the user left off.
 
-Set the Agent `model` explicitly. Avoid `fork`, which inherits the main model. Name each task **after** choosing the model and effort, using `<task> - <model>, <effort> effort`. Omit the effort part if none was set.
+Where the app lets you choose a subagent's model, set it explicitly. In Claude Code, always set the Agent `model`. Avoid `fork`, which inherits the main model. Name each task **after** choosing the model and effort, using `<task> - <model>, <effort> effort`. Omit the effort part if none was set.
 
 ## Show the task list
 
 Before any work starts, show the user every task on its own line in that format. When a task, model or effort changes, write the changed line again with the reason. When the work is done, repeat the list with the models actually used.
 
-Use the same name for the Agent `description`, the Command Code `-n` value and the `description` of a background command, written in the user's language.
+Use the same name for the Agent `description`, the Command Code `-n` value and the `description` of a background command, written in the user's language. Name a command that uses no model by what it does, also in the user's language. Get the name right before starting it, because it can't be changed later.
 
 Check the agent's recorded model or the CLI invocation and result. If you can't verify the model, say so. Never copy a model ID from an example or previous task.
 
+## Name the session
+
+Once the topic is clear, name the session if the app has a tool for it. Check once near the end that the title still fits. Never replace a title the user chose. Without such a tool, suggest a title once at the end.
+
 ## Attach the project card
 
-If `projectCards` is `true`, or the app is Codex or Antigravity in `subagents` mode, and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and Codex read-only, review and resume runs don't need a card. Antigravity, Command Code and `claude -p` calls need the card even for a read-only review.
+If `projectCards` is `true`, or the app isn't Claude Code and is in `subagents` mode, and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and Codex read-only, review and resume runs don't need a card. Antigravity, Command Code and `claude -p` calls need the card even for a read-only review.
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/project-card.mjs" status --cwd "<project>"`. If that path doesn't resolve, the script is at `../../scripts/project-card.mjs` relative to this skill's folder.
 2. If the card is `missing` or `stale`, run [introduce](../introduce/SKILL.md) first.

@@ -4,20 +4,24 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HOSTS, MODES, dataDir, isEnabled, loadConfig, valid } from "../hooks/lib/config.mjs";
+import { ADVISORS, APPS, MODES,dataDir, isEnabled, loadConfig, valid } from "../hooks/lib/config.mjs";
 import { writeAtomic } from "./project-card.mjs";
 import { agyBin, claudeBin, claudeEnv, resolveExe, runCommand } from "./quota.mjs";
 
 const USAGE = `Usage:
   node setup.mjs check
-  node setup.mjs save --host <claude|codex|agy> --input <answers.json>
-  node setup.mjs table --host <claude|codex|agy>`;
+  node setup.mjs save --host <app> --input <answers.json>
+  node setup.mjs table --host <app>
+Apps: ${APPS.join(", ")}`;
 const TIMEOUT_MS = 10_000;
 const TOOLS = ["claude", "codex", "agy", "commandcode"];
 const SWITCHES = [
   "planGate", "requireAgentModel", "lessonsReminder", "titleReminder", "projectCards", "quotaCheck",
 ];
-const HOST_NAMES = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
+const HOST_NAMES = {
+  claude: "Claude Code", codex: "Codex", agy: "Antigravity", cursor: "Cursor (Grok Build)",
+  copilot: "GitHub Copilot CLI", opencode: "OpenCode", other: "Other app",
+};
 
 export class SetupError extends Error {
   constructor(message, code = 1) {
@@ -45,7 +49,7 @@ export function parseArgs(argv) {
     args[name] = rest[i + 1];
   }
   for (const name of wanted[command]) if (!args[name]) throw argError(`Missing --${name}`);
-  if (args.host && !HOSTS.includes(args.host)) throw argError(`Unknown host: ${args.host}`);
+  if (args.host && !APPS.includes(args.host)) throw argError(`Unknown host: ${args.host}`);
   return args;
 }
 
@@ -116,7 +120,7 @@ function checkAnswers(answers) {
     if (key === "mode") {
       if (!MODES.includes(value)) throw answerError(`mode must be one of: ${MODES.join(", ")}`);
     } else if (key === "advisor") {
-      if (!HOSTS.includes(value)) throw answerError(`advisor must be one of: ${HOSTS.join(", ")}`);
+      if (!APPS.includes(value)) throw answerError(`advisor must be one of: ${ADVISORS.join(", ")}, or the app itself`);
     } else if (key === "tools") {
       if (!isObject(value) ||
           !Object.entries(value).every(([tool, on]) => TOOLS.includes(tool) && typeof on === "boolean")) {
@@ -127,8 +131,8 @@ function checkAnswers(answers) {
         throw answerError(`codePreference must list each tool at most once: ${TOOLS.join(", ")}`);
       }
     } else if (key === "removeHosts") {
-      if (!Array.isArray(value) || !value.every(app => HOSTS.includes(app))) {
-        throw answerError(`removeHosts must be a list of: ${HOSTS.join(", ")}`);
+      if (!Array.isArray(value) || !value.every(app => APPS.includes(app))) {
+        throw answerError(`removeHosts must be a list of: ${APPS.join(", ")}`);
       }
     } else if (SWITCHES.includes(key)) {
       if (typeof value !== "boolean") throw answerError(`${key} must be true or false`);
@@ -154,7 +158,8 @@ export function mergeAnswers(existing, host, answers) {
     codePreference: [],
     ...Object.fromEntries(SWITCHES.map(key => [key, host === "claude"])),
   };
-  Object.assign(config.tools, answers.tools, { [host]: true });
+  // Only an app that is also a tool is a membership. The others add no key to tools.
+  Object.assign(config.tools, answers.tools, ADVISORS.includes(host) ? { [host]: true } : {});
   // A first setup in another app leaves every switch off. That isn't a choice made for Claude Code.
   if (host === "claude" && existing?.hosts && !existing.hosts.claude && !SWITCHES.some(key => existing[key])) {
     for (const key of SWITCHES) config[key] = true;
@@ -168,8 +173,13 @@ export function mergeAnswers(existing, host, answers) {
   config.hosts = { ...config.hosts, [host]: { ...previous, mode, advisor } };
   for (const app of answers.removeHosts ?? []) delete config.hosts[app];
   for (const [app, entry] of Object.entries(config.hosts)) {
-    if (!isEnabled(config, app)) {
+    if (ADVISORS.includes(app) && !isEnabled(config, app)) {
       throw answerError(`Audra is also set up in ${HOST_NAMES[app]}, so ${app} must stay on unless removeHosts lists it.`);
+    }
+    if (entry.advisor === app) continue;
+    if (!ADVISORS.includes(entry.advisor)) {
+      const allowed = [...new Set([...ADVISORS, app])].join(", ");
+      throw answerError(`The advisor for ${HOST_NAMES[app]} must be one of: ${allowed}`);
     }
     if (!isEnabled(config, entry.advisor)) {
       throw answerError(`${HOST_NAMES[app]} uses ${entry.advisor} as its advisor, but ${entry.advisor} is off.`);
@@ -213,7 +223,7 @@ export function save({ host, answers, dir = dataDir() }) {
   mkdirSync(join(dir, "lessons"), { recursive: true });
   writeAtomic(file, JSON.stringify(config, null, 2) + "\n");
   // The apps share one tool list, so refresh every table and drop those no longer needed.
-  for (const app of HOSTS) {
+  for (const app of APPS) {
     if (config.hosts[app]?.mode === "subagents") writeAtomic(tableFile(dir, app), workerTable(config, app));
     else rmSync(tableFile(dir, app), { force: true });
   }
@@ -225,7 +235,7 @@ export function save({ host, answers, dir = dataDir() }) {
 const NORMAL = "medium, high for hard work";
 const CODEX = [["a current Codex model", NORMAL]];
 const GEMINI = [["Gemini Neon", NORMAL]];
-const ADVISORS = {
+const ADVISOR_WORKERS = {
   claude: [["Claude Sonnet", "medium"], ["Claude Opus", NORMAL]],
   codex: CODEX,
   agy: GEMINI,
@@ -245,33 +255,41 @@ export function workerTable(config, host) {
   const light = { ...main, claude: [["Claude Haiku or Sonnet", "medium"]] };
   const coding = { ...main, claude: [["Claude Sonnet", "medium"], ["Claude Opus for hard work", "low"]] };
   const commandcode = [["Command Code", "medium"]];
-  const reviewers = pick(coding);
-  if (reviewers.length === 1) {
+  // In the other apps the app's own subagents work too, on models read from the app.
+  const isOwn = !ADVISORS.includes(host);
+  const appName = host === "other" ? "this app" : HOST_NAMES[host];
+  const own = (effort, detail = "") => isOwn ? [[`subagent in ${appName}${detail}`, effort]] : [];
+  const strongest = isOwn && advisor === host
+    ? [[`the strongest model available in ${appName}`, NORMAL]]
+    : STRONGEST[advisor];
+  const reviewers = [...pick(coding), ...own(NORMAL, " on a different model")];
+  if (!isOwn && reviewers.length === 1) {
     reviewers.push([isEnabled(config, "codex") ? "another current Codex model" : "another Gemini model", NORMAL]);
   }
 
   const rows = [
-    ["Architecture and planning", STRONGEST[advisor]],
-    ["Security design and review", STRONGEST[advisor]],
-    ["Find files or trace code", pick({ ...main, claude: [["Claude Haiku", "low"]] })],
-    ["Research and documentation", pick(light)],
-    ["Implement or fix code", pick(coding)],
-    ["UI and interaction design", pick(coding)],
+    ["Architecture and planning", strongest],
+    ["Security design and review", strongest],
+    ["Find files or trace code", [...pick({ ...main, claude: [["Claude Haiku", "low"]] }), ...own("low")]],
+    ["Research and documentation", [...pick(light), ...own("medium")]],
+    ["Implement or fix code", [...pick(coding), ...own(NORMAL)]],
+    ["UI and interaction design", [...pick(coding), ...own(NORMAL)]],
     ["Generate or edit images", pick({ ...main, codex: [["Codex with image generation", "medium"]] }),
       "Not available, offer an image brief"],
     ["Understand video or audio", pick({ ...main, codex: [["Codex with media tools", "medium"]] }),
       "Not available, ask for frames or a transcript"],
-    ["Inspect screenshots and photos", pick({ ...main, claude: [["Claude Sonnet", "medium"]] })],
-    ["Read a very large codebase", pick({
+    ["Inspect screenshots and photos",
+      [...pick({ ...main, claude: [["Claude Sonnet", "medium"]] }), ...own("medium", " with image input")]],
+    ["Read a very large codebase", [...pick({
       ...main,
       claude: [["Claude Sonnet in focused passes", "medium"]],
       commandcode: [["Command Code with a long-context model", "medium"]],
-    })],
-    ["Tests and verification", pick({ ...light, commandcode })],
+    }), ...own("medium", " in focused passes")]],
+    ["Tests and verification", [...pick({ ...light, commandcode }), ...own("medium")]],
     ["Code review outside security", reviewers, "A different tool or model from the author: "],
-    ["Routine batch edits", pick({ ...light, commandcode })],
+    ["Routine batch edits", [...pick({ ...light, commandcode }), ...own("medium")]],
     ["Verify and report the result", [["main session", "—"]]],
-    ["Plan review and final check", advisor === host ? [["main session", "—"]] : ADVISORS[advisor], "Advisor: "],
+    ["Plan review and final check", advisor === host ? [["main session", "—"]] : ADVISOR_WORKERS[advisor], "Advisor: "],
   ];
   const lines = rows.map(([work, workers, note = ""]) => {
     if (!workers.length) return `| ${work} | ${note} | — |`;
@@ -290,6 +308,10 @@ export function workerTable(config, host) {
     "",
     "The order in a cell isn't a ranking. Pick the best fit with enough quota. `codePreference` breaks ties.",
     "",
+    ...(isOwn ? [
+      "Read the subagent models from the app and never guess an ID. Without subagents, do that work in the main session.",
+      "",
+    ] : []),
   ].join("\n");
 }
 

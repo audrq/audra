@@ -1,0 +1,13 @@
+{
+  "name": "audra",
+  "version": "0.7.0",
+  "description": "Plan work in coding agents, choose a model for each task, and learn from repeated failures.",
+  "author": {
+    "name": "Furky",
+    "url": "https://github.com/audrq"
+  },
+  "homepage": "https://github.com/audrq/audra",
+  "repository": "https://github.com/audrq/audra",
+  "license": "MIT",
+  "hooks": {}
+}

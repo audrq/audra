@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { HOSTS, MODES, loadConfig, valid } from "../hooks/lib/config.mjs";
+import { ADVISORS, APPS, MODES,loadConfig, valid } from "../hooks/lib/config.mjs";
 import { check, mergeAnswers, parseArgs, readDeveloperMode, save, workerTable } from "../scripts/setup.mjs";
 import { defaults, fixture, root } from "./helpers.mjs";
 
@@ -15,7 +15,8 @@ test("arguments are checked before anything runs", () => {
   assert.deepEqual(parseArgs(["check"]), { command: "check" });
   assert.deepEqual(parseArgs(["save", "--host", "agy", "--input", "a.json"]), { command: "save", host: "agy", input: "a.json" });
   for (const bad of [[], ["other"], ["toString"], ["check", "--host", "claude"], ["save", "--host", "claude"],
-    ["save", "--input", "a.json"], ["table"], ["table", "--host"], ["table", "--host", "commandcode"]]) {
+    ["save", "--input", "a.json"], ["table"], ["table", "--host"], ["table", "--host", "commandcode"],
+    ["table", "--host", "grok"]]) {
     assert.throws(() => parseArgs(bad), { code: 2 }, bad.join(" "));
   }
 });
@@ -91,7 +92,7 @@ test("check gives the install command for missing tools only and never runs it",
 });
 
 test("every host, mode and advisor combination gives a valid config", () => {
-  for (const host of HOSTS) for (const mode of MODES) for (const advisor of HOSTS) {
+  for (const host of ADVISORS) for (const mode of MODES) for (const advisor of ADVISORS) {
     const tools = { [host]: true, [advisor]: true };
     const config = mergeAnswers(null, host, { mode, advisor, tools });
     assert.ok(valid(config));
@@ -104,6 +105,49 @@ test("every host, mode and advisor combination gives a valid config", () => {
   }
   assert.deepEqual(mergeAnswers(null, "agy", { mode: "single", tools: all }).codePreference,
     ["agy", "claude", "codex", "commandcode"]);
+});
+
+test("apps that aren't tools are set up without a membership", () => {
+  const others = APPS.filter(app => !ADVISORS.includes(app));
+  for (const host of others) {
+    for (const mode of MODES) {
+      const config = mergeAnswers(null, host, { mode });
+      assert.ok(valid(config));
+      assert.deepEqual(config.hosts, { [host]: { mode, advisor: host } });
+      assert.deepEqual(Object.keys(config.tools).sort(), Object.keys(all).sort());
+      assert.ok(Object.values(config.tools).every(on => on === false));
+      assert.deepEqual(config.codePreference, []);
+      assert.equal(config.planGate, false);
+    }
+    for (const advisor of ADVISORS) {
+      assert.ok(valid(mergeAnswers(null, host, { mode: "single", advisor, tools: { [advisor]: true } })));
+      assert.throws(() => mergeAnswers(null, host, { mode: "single", advisor }), { code: 2 });
+    }
+    const wrong = others.find(app => app !== host);
+    assert.throws(() => mergeAnswers(null, host, { mode: "single", advisor: wrong }), { code: 2 });
+    assert.throws(() => mergeAnswers(null, "claude", { mode: "single", advisor: host }), { code: 2 });
+    assert.throws(() => mergeAnswers(null, host, { mode: "single", tools: { [host]: true } }), { code: 2 });
+    assert.throws(() => mergeAnswers(null, host, { mode: "single", removeHosts: [host] }), { code: 2 });
+  }
+});
+
+test("configs from 0.5 and 0.6 can add a new app and remove it again", t => {
+  const tools = { codex: true, agy: false, commandcode: false };
+  const { hosts, ...older } = { ...defaults, tools, codePreference: ["codex"] };
+  const newer = { ...defaults, tools: { claude: false, ...tools }, codePreference: ["codex"],
+    hosts: { codex: { mode: "single", advisor: "codex" } } };
+  const { home } = fixture(t);
+  for (const old of [older, newer]) {
+    assert.ok(valid(old));
+    fs.writeFileSync(path.join(home, "config.json"), JSON.stringify(old));
+    save({ host: "cursor", answers: { mode: "subagents" }, dir: home });
+    assert.deepEqual(loadConfig(home),
+      { ...old, hosts: { ...old.hosts, cursor: { mode: "subagents", advisor: "cursor" } } });
+    assert.ok(fs.existsSync(path.join(home, "workers-cursor.md")));
+    save({ host: "codex", answers: { mode: "single", removeHosts: ["cursor"] }, dir: home });
+    assert.equal("cursor" in loadConfig(home).hosts, false);
+    assert.ok(!fs.existsSync(path.join(home, "workers-cursor.md")));
+  }
 });
 
 test("answers that don't fit are rejected", () => {
@@ -241,9 +285,10 @@ test("worker tables name only enabled tools and respect the effort cap", () => {
   const skill = read(path.join(root, "skills/plan/SKILL.md")).replace(/\r\n/g, "\n");
   const work = skill.match(/\| Work \|.+\n\|[-|]+\n((?:\|.+\n)+)/)[1].trim().split("\n").map(row => row.split("|")[1].trim());
   const names = { claude: /Claude|Opus|Sonnet|Haiku/, codex: /Codex/, agy: /Gemini/, commandcode: /Command Code/ };
-  for (const host of HOSTS) for (const advisor of HOSTS) for (let bits = 0; bits < 16; bits++) {
+  const isTool = app => ADVISORS.includes(app);
+  for (const host of APPS) for (const advisor of new Set([...ADVISORS, host])) for (let bits = 0; bits < 16; bits++) {
     const tools = Object.fromEntries(Object.keys(all).map((tool, i) => [tool, Boolean(bits & (1 << i))]));
-    if (!tools[host] || !tools[advisor]) continue;
+    if ((isTool(host) && !tools[host]) || (isTool(advisor) && !tools[advisor])) continue;
     const config = mergeAnswers(null, host, { mode: "subagents", advisor, tools });
     const rows = workerTable(config, host).split("\n").filter(line => line.startsWith("| ")).slice(1)
       .map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
@@ -262,8 +307,13 @@ test("worker tables name only enabled tools and respect the effort cap", () => {
       });
       assert.doesNotMatch(text, /\d/);
     }
-    assert.match(row("Architecture and planning")[1], names[advisor]);
-    assert.match(row("Security design and review")[1], names[advisor]);
+    const strongest = isTool(advisor) ? names[advisor] : /strongest model available in/i;
+    assert.match(row("Architecture and planning")[1], strongest);
+    assert.match(row("Security design and review")[1], strongest);
+    if (!isTool(host)) {
+      assert.match(row("Implement or fix code")[1], /subagent in /i);
+      assert.match(row("Code review outside security")[1], /on a different model/);
+    }
     assert.match(row("Plan review and final check")[1], advisor === host ? /main session/ : names[advisor]);
     assert.equal(/Not available/.test(row("Generate or edit images")[1]), !tools.codex && !tools.agy);
     for (const [label, who] of rows) {

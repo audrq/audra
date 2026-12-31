@@ -1,6 +1,6 @@
 # Claude Code CLI
 
-Use this guide to call Claude from Codex or Antigravity. In Claude Code, use the Agent tool instead. Run `claude -p "/usage"` to check remaining capacity. `scripts/quota.mjs` does this when Claude is enabled.
+Use this guide to call Claude from another app. In Claude Code, use the Agent tool instead. Run `claude -p "/usage"` to check remaining capacity. `scripts/quota.mjs` does this when Claude is enabled.
 
 ## Ask for advice
 

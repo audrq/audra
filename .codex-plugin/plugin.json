@@ -1,7 +1,7 @@
 {
   "name": "audra",
-  "version": "0.6.0",
-  "description": "Plan work in Claude Code, Codex or Antigravity, choose a model for each task, and learn from repeated failures.",
+  "version": "0.7.0",
+  "description": "Plan work in coding agents, choose a model for each task, and learn from repeated failures.",
   "author": {
     "name": "Furky",
     "url": "https://github.com/audrq"

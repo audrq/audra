@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Setup now covers Cursor (Grok Build), GitHub Copilot CLI, OpenCode and other apps that read Agent Skills. None of them has been tried yet. They need no membership, and their worker tables use the app's own subagents plus your enabled tools.
+- The automatic checks now also stay silent in Cursor, Grok and Copilot CLI. They still work only in Claude Code.
+- The planning skill now names the session, or suggests a title, and names background commands that use no model by what they do.
+- Upgrading from 0.5 or 0.6? Your settings still work. Update Audra in every app before setting it up in one of the new ones, because older versions can't read a config that names it.
+
 ## 0.6.0
 
 - Audra now installs in Codex and Antigravity as well as Claude Code. All three share the same settings, project cards and lessons. The automatic checks still work only in Claude Code.

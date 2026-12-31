@@ -2,13 +2,13 @@
 
 [English](README.md)
 
-Audra; Claude Code, Codex ve Antigravity'nin işi planlamasına, her adım için uygun modeli seçmesine ve takıldığında daha önce işe yarayan çözümleri bulmasına yardımcı olur.
+Audra; Claude Code, Codex, Antigravity ve diğer kodlama ajanlarının işi planlamasına, her adım için uygun modeli seçmesine ve takıldığında daha önce işe yarayan çözümleri bulmasına yardımcı olur.
 
 Bir dosyanın yerini bulmakla güvenlik incelemesi yapmak aynı özeni gerektirmiyor. Audra, harcanacak çabanın işe göre seçilmesini sağlar. Geçmişte çözdüğünüz bir sorun tekrarlanırsa bütün notlarınızı her sohbete taşımadan ilgili kaydı bulabilirsiniz.
 
 ## Kurulum
 
-Claude Code, Codex veya Antigravity'den biri ile Node.js 18 veya üzeri gerekir. Terminalden `node` komutunu çalıştırabiliyor olmanız yeterli. Ek paket kurmanıza gerek yok. Proje kartları için ayrıca Git 2.31 veya üzeri gerekir.
+Claude Code, Codex, Antigravity veya aşağıdaki [diğer uygulamalardan](#cursor-grok-build) biri ile Node.js 18 veya üzeri gerekir. Terminalden `node` komutunu çalıştırabiliyor olmanız yeterli. Ek paket kurmanıza gerek yok. Proje kartları için ayrıca Git 2.31 veya üzeri gerekir.
 
 **Windows kullanıyorsanız** başlamadan önce Geliştirici Modu'na bakabilirsiniz. Bu mod, programların yönetici izni olmadan sembolik bağlantı oluşturmasına izin verir. Bazı Git projeleri ve geliştirici araçları buna ihtiyaç duyar. Audra onsuz da çalışır. Açmak için Ayarlar'da "Geliştirici ayarları" diye aratıp Geliştirici Modu'nu etkinleştirin. Bu ayar Windows'un bir korumasını gevşettiği için karar sizin. Audra yalnızca açık olup olmadığını söyler.
 
@@ -42,17 +42,56 @@ git clone https://github.com/audrq/audra
 agy plugin install ./audra
 ```
 
+### Cursor (Grok Build)
+
+**Henüz denenmedi.** Bu bölümdeki ve sonraki üç bölümdeki adımlar üreticilerin belgelerinden alınmıştır ya da genel öneridir. Audra bu uygulamaların hiçbirinde denenmedi. Audra'yı başka bir uygulamada da kullanıyorsanız önce oradaki kurulumu 0.7.0'a güncelleyin. Eski sürümler, içinde bu uygulamalardan birinin adı geçen ayar dosyasını okuyamaz.
+
+Depoyu yerel eklenti klasörüne klonlayın. Gerçek bir klasör olmalı; başka yerdeki bir klasöre verilen bağlantı atlanır.
+
+```sh
+git clone https://github.com/audrq/audra "$HOME/.cursor/plugins/local/audra"
+```
+
+Ardından "Developer: Reload Window" komutunu çalıştırın ve **Customize** bölümüne bakın. Kurulum becerisini `/` menüsünden başlatın. Kurumsal hesaplarda yöneticiler yerel eklentileri engellemiş olabilir. Terminal uygulaması `grok`, Claude Code eklentilerini de okur; orada kurulu bir Audra'yı görebilir.
+
+### GitHub Copilot CLI
+
+**Henüz denenmedi.** Terminalde şu komutları çalıştırın, ardından Copilot'tan Audra'nın setup becerisini çalıştırmasını isteyin.
+
+```sh
+copilot plugin marketplace add audrq/audra
+copilot plugin install audra@audra
+```
+
+### OpenCode
+
+**Henüz denenmedi.** Deponun tamamını klonlayın.
+
+```sh
+git clone https://github.com/audrq/audra "$HOME/audra"
+```
+
+Beceri klasörünü `opencode.json` içindeki `skills` dizisine ekleyin, sonra Audra'nın setup becerisini isteyin. `~` işaretini koruyun; buradaki göreli yollar çalışma dizininden başlar.
+
+```json
+{ "skills": ["~/audra/skills"] }
+```
+
+### Agent Skills okuyan diğer uygulamalar
+
+**Henüz denenmedi.** Deponun tamamını klonlayın ve uygulamaya `skills/` klasörünü gösterin. Bunun nasıl yapıldığını uygulamanın belgelerinden öğrenin. Yalnızca beceri klasörlerini kopyalamayın; bunu yapan `npx skills add` komutunu da kullanmayın. Becerilerin yanlarında hem `scripts/` hem de `hooks/` klasörüne ihtiyacı var.
+
 ## Ayarlar
 
 Audra önce araçların sürümlerini, Windows'ta ayrıca Geliştirici Modu'nu kontrol eder. Sonra şunları adım adım sorar.
 
-1. **Uygulama.** Claude Code, Codex veya Antigravity.
+1. **Uygulama.** Claude Code, Codex, Antigravity, Cursor (Grok Build), GitHub Copilot CLI, OpenCode veya başka bir uygulama.
 2. **Çalışma biçimi.** `single` seçeneğinde bütün işi oturumun kendisi yapar. `subagents` seçeneğinde iş, alt ajanlara ve diğer araçlarınıza dağıtılır.
-3. **Üyelikler.** Claude, Codex, Antigravity (Gemini) ve Command Code'dan hangilerine üyeliğiniz olduğu. Kurulum yaptığınız uygulama her zaman açıktır.
-4. **Danışman.** Claude, Codex veya Gemini. Danışman planı inceler ve son kontrolü yapar.
+3. **Üyelikler.** Claude, Codex, Antigravity (Gemini) ve Command Code'dan hangilerine üyeliğiniz olduğu. Claude Code, Codex veya Antigravity'de kurulum yapıyorsanız o araç her zaman açıktır. Diğer uygulamalar üyelik sayılmaz.
+4. **Danışman.** Claude, Codex, Gemini veya uygulamanın kendi ana oturumu. Danışman planı inceler ve son kontrolü yapar.
 5. **Kontroller.** Yalnızca Claude Code'da sorulur. Aşağıdaki altı kontrolü kapsar.
 
-`subagents` seçeneğinde, hangi işe hangi aracınızın uygun olduğunu gösteren bir çalışan tablosu da oluşturulur. Çalışma biçimi ve danışman her uygulama için ayrı tutulur. Araç listesi, proje kartları ve dersler ortaktır. Audra `CLAUDE.md` ve `settings.json` dosyalarınıza dokunmaz. Seçimlerinizi değiştirmek için kurulumu yeniden çalıştırmanız yeterli.
+`subagents` seçeneğinde, hangi işe hangi aracınızın uygun olduğunu gösteren bir çalışan tablosu da oluşturulur. Yeni eklenen uygulamalarda tabloda uygulamanın kendi alt ajanları da yer alır; modelleri uygulamadan okunur. Çalışma biçimi ve danışman her uygulama için ayrı tutulur. Araç listesi, proje kartları ve dersler ortaktır. Audra `CLAUDE.md` ve `settings.json` dosyalarınıza dokunmaz. Seçimlerinizi değiştirmek için kurulumu yeniden çalıştırmanız yeterli.
 
 Danışmanın, çalıştığınız uygulamayla aynı olması gerekmez. Örneğin Codex'te danışman olarak Claude'u seçerseniz Codex, büyük işlerin planını ve sonucunu uygun bir Claude modeline inceletir. Danışman yalnızca görüş bildirir. Küçük işlerde ona başvurulmaz.
 
@@ -63,9 +102,11 @@ Danışmanın, çalıştığınız uygulamayla aynı olması gerekmez. Örneğin
 - [`/audra:introduce`](skills/introduce/SKILL.md) projeyi bir kez okur ve proje kartını kaydeder. Çalışanlar projede değişiklik yapmadan önce bu kartı okur.
 - [`/audra:lessons`](skills/lessons/SKILL.md) bir sorunla karşılaştığınızda kendi notlarınızda arama yapar ve işe yaradığı doğrulanan çözümleri kaydeder. Defter başlangıçta boştur.
 
-Codex ve Antigravity'de bu becerileri adlarıyla isteyin.
+Claude Code dışında bu becerileri adlarıyla isteyin.
 
-Altı otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez. Bu kontroller yalnızca Claude Code'da çalışır. Codex ve Antigravity'de aynı adımları beceriler hatırlatır, ancak hiçbir çağrı engellenmez.
+Plan becerisi, işleri birbirinden ayırabilmeniz için adlandırmaya da dikkat eder. Görevlerde model ve efor görünür, model kullanmayan arka plan komutu yaptığı işle adlandırılır, uygulama izin veriyorsa oturuma başlık verilir. İzin vermiyorsa sonda bir başlık önerilir. Sizin seçtiğiniz başlık değiştirilmez.
+
+Altı otomatik kontrolü de ayrı ayrı açıp kapatabilirsiniz. Geçerli bir yapılandırma dosyası yoksa hiçbiri devreye girmez. Bu kontroller yalnızca Claude Code'da çalışır. Diğer uygulamalarda aynı adımları beceriler hatırlatır, ancak hiçbir çağrı engellenmez.
 
 | Kontrol | Ne zaman devreye girer? |
 |---|---|
@@ -122,11 +163,18 @@ agy plugin install ./audra
 
 Antigravity'den kaldırmak için yalnızca `agy plugin uninstall audra` satırını çalıştırın. Codex'te uygulamanın kendi eklenti yöneticisini kullanın.
 
+Henüz denenmemiş uygulamalarda güncelleme şöyle yapılır.
+
+- **Cursor (Grok Build):** `git -C "$HOME/.cursor/plugins/local/audra" pull` komutunu çalıştırıp pencereyi yeniden yükleyin. Kaldırmak için o klasörü silin.
+- **GitHub Copilot CLI:** `copilot plugin update audra` komutunu çalıştırın. Kaldırma için uygulamanın yardımına bakın.
+- **OpenCode:** `git -C "$HOME/audra" pull` komutunu çalıştırın. Kaldırmak için `opencode.json` içindeki girdiyi silin.
+- **Diğer uygulamalar:** klonladığınız klasörde `git pull` çalıştırın. Kaldırmak için eklediğiniz ayarı silin.
+
 Güncelleme veya kaldırma sırasında ayarlarınız, dersleriniz ve kartlarınız korunur. Artık ihtiyacınız yoksa veri klasörünü ayrıca silebilirsiniz.
 
 ## Sınırlar ve teşekkür
 
-Audra henüz yeni. Şimdiye kadar yalnızca Windows'ta denendi. Bazı karmaşık komutları tanımayabilir. Bu kontroller iş akışına yardımcı olur, güvenlik sağlamaz.
+Audra henüz yeni. Şimdiye kadar yalnızca Windows'ta denendi. Cursor (Grok Build), GitHub Copilot CLI, OpenCode ve Agent Skills okuyan diğer uygulamalarda denenmedi. Claude Code bu uygulamaların tanımladığı ortam değişkenlerini devralırsa kontroller orada da sessiz kalır. Audra bazı karmaşık komutları tanımayabilir. Bu kontroller iş akışına yardımcı olur, güvenlik sağlamaz.
 
 İşi netleştirme ve hata ayıklama konusunda [Superpowers](https://github.com/obra/superpowers), iş devri konusunda [delegate-skills](https://github.com/amElnagdy/delegate-skills) projesinden esinlendik.
 

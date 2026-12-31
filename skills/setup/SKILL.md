@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use only when the user runs /audra:setup or explicitly asks to set up Audra or change its settings in Claude Code, Codex or Antigravity.
+description: Use only when the user runs /audra:setup or explicitly asks to set up Audra or change its settings in Claude Code, Codex, Antigravity, Cursor, GitHub Copilot CLI, OpenCode or another app that reads Agent Skills.
 ---
 
 # Set up Audra
@@ -19,15 +19,15 @@ The script is `${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs`. If that path doesn't re
 
 Ask one step at a time with the app's question tool, or as a short numbered list if there is none. Recommend an option in each step and skip what the user has already answered.
 
-1. **App.** Is Audra being set up in Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`)? Recommend the app this session runs in.
+1. **App.** Is Audra being set up in Claude Code (`claude`), Codex (`codex`), Antigravity (`agy`), Cursor, also called Grok Build (`cursor`), GitHub Copilot CLI (`copilot`), OpenCode (`opencode`) or another app (`other`)? Recommend the app this session runs in.
 2. **Way of working.** With `single`, the session does all the work itself. It's simple and uses one tool's capacity. With `subagents`, work goes to subagents and the other enabled tools. It suits larger work and spreads the load.
-3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code does the user have? The chosen app is always on. Explain that the other tools receive the code and prompts sent to them. The apps share this list, so a tool stays on while another app's entry needs it. To drop a membership whose app has its own entry, ask the user before removing that entry, then list the app in `removeHosts`. If another app uses the tool as its advisor, change the advisor in that app first or remove its entry too.
+3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code does the user have? Claude Code, Codex or Antigravity is always on when it's the chosen app. The other apps aren't memberships, so never add them to `tools`. Explain that the other tools receive the code and prompts sent to them. The apps share this list, so a tool stays on while another app's entry needs it. To drop a membership whose app has its own entry, ask the user before removing that entry, then list the app in `removeHosts`. If another app uses the tool as its advisor, change the advisor in that app first or remove its entry too.
 
-   Before the next step, handle each chosen tool whose version is `null`, except the current app, which stays on because its desktop app can run without the CLI. Never enable such a tool silently. Say it wasn't found, show its command from `install` and ask: install it now, or leave it off for now?
+   Before the next step, handle each chosen tool whose version is `null`, except the current app if it's one of these tools, which stays on because its desktop app can run without the CLI. Never enable such a tool silently. Say it wasn't found, show its command from `install` and ask: install it now, or leave it off for now?
    - **Install now:** run that exact command only after an explicit yes for that tool. The Windows `irm` commands need PowerShell. The user may also run it themselves. Then run `check` again. If the tool still isn't found, leave it off, explain that a new terminal or app restart may be needed for PATH and suggest rerunning setup afterwards. The user signs in themselves.
    - **Leave off:** set `tools.<name>` to `false`, so it's in neither the worker table nor the advisor choices. The user can rerun setup after installing it.
    - **Already on in the saved config:** say that the check now fails and ask the same question, with keeping it on as a third option. Don't switch it off without asking.
-4. **Advisor.** Who reviews the plan and does the final check: Claude, Codex or Gemini (`agy`)? Offer only the memberships that are on and recommend the current app. Command Code can't be the advisor. The advisor can differ from the app. In Codex with Claude as advisor, the main session asks a suitable Claude model.
+4. **Advisor.** Who reviews the plan and does the final check: Claude, Codex or Gemini (`agy`)? Offer only the memberships that are on, plus the app's own main session, and recommend the current app. Save the main session as the app's own name, such as `cursor`. Command Code can't be the advisor. The advisor can differ from the app. In Codex with Claude as advisor, the main session asks a suitable Claude model.
 5. **Checks.** In Claude Code, offer the six switches together, all recommended on:
    - `planGate`: require the plan skill before delegating, including after compaction.
    - `requireAgentModel`: require an explicit model, block forks, and cap Sonnet and Haiku at medium effort.
@@ -38,11 +38,11 @@ Ask one step at a time with the app's question tool, or as a short numbered list
 
    If the config has `hosts` but no `hosts.claude` and every switch is false or missing, those values came from a first setup in another app. Don't use them as defaults. Offer all six as on and send all six answers explicitly. In every other case the saved values are the defaults.
 
-   In Codex and Antigravity, don't ask. Say that these automatic checks work only in Claude Code and that the skills guide the same steps here.
+   In any other app, don't ask. Say that these automatic checks work only in Claude Code and that the skills guide the same steps here.
 
 ## Save
 
-Write the answers to a JSON file in a temporary folder, then run `node "<script>" save --host <claude|codex|agy> --input "<answers.json>"`. If the app's sandbox blocks writing to the data directory, ask the user for permission.
+Write the answers to a JSON file in a temporary folder, then run `node "<script>" save --host <claude|codex|agy|cursor|copilot|opencode|other> --input "<answers.json>"`. If the app's sandbox blocks writing to the data directory, ask the user for permission.
 
 The answers may hold `mode`, `advisor`, `tools`, `codePreference`, `removeHosts` and the six switches. Include only what the user answered, since everything else keeps its saved value. `removeHosts` lists other apps, such as `["codex"]`, whose entry and worker table should go. Turn the tool itself off in `tools`. `codePreference` breaks ties between equally suitable tools. Leave it out unless the user states an order. Never store credentials.
 
@@ -65,4 +65,4 @@ A Claude-only setup produces this file:
 }
 ```
 
-Show the saved choices, the config path and, in `subagents` mode, the worker table. Say that running setup again changes any choice: `/audra:setup` in Claude Code, or asking for the Audra setup skill by name in Codex and Antigravity.
+Show the saved choices, the config path and, in `subagents` mode, the worker table. Say that running setup again changes any choice: `/audra:setup` in Claude Code, or asking for the Audra setup skill by name in other apps.

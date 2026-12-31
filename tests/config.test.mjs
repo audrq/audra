@@ -47,7 +47,7 @@ test("files from 0.5 stay valid and host entries are checked", t => {
   const entry = { mode: "single", advisor: "claude" };
   for (const bad of [
     { tools: { ...tools, claude: "yes" } },
-    ...[null, [], "claude", { other: entry }, { commandcode: entry }, { claude: null }, { claude: { mode: "single" } },
+    ...[null, [], "claude", { grok: entry }, { commandcode: entry }, { claude: null }, { claude: { mode: "single" } },
       { claude: { ...entry, mode: "both" } }, { claude: { ...entry, advisor: "commandcode" } },
       { claude: { ...entry, advisor: "agy" } }, { agy: entry }].map(hosts => ({ tools, hosts })),
     { tools: { ...tools, claude: false }, hosts: { claude: { mode: "single", advisor: "codex" } } },
@@ -57,6 +57,30 @@ test("files from 0.5 stay valid and host entries are checked", t => {
     assert.equal(loadConfig(home), null, JSON.stringify(bad));
   }
 });
+
+test("new apps need no membership and only allow a tool or themselves as advisor", t => {
+  const { home, configure } = fixture(t);
+  const tools = { codex: false, agy: false, commandcode: false };
+  for (const app of ["cursor", "copilot", "opencode", "other"]) {
+    configure({ tools, codePreference: [], hosts: { [app]: { mode: "subagents", advisor: app } } });
+    assert.ok(loadConfig(home), app);
+    for (const advisor of ["codex", "commandcode", "grok"]) {
+      configure({ tools, codePreference: [], hosts: { [app]: { mode: "single", advisor } } });
+      assert.equal(loadConfig(home), null, `${app} ${advisor}`);
+    }
+  }
+});
+
+for (const name of ["CURSOR_PLUGIN_ROOT", "CURSOR_VERSION", "GROK_PLUGIN_ROOT", "GROK_HOOK_EVENT", "COPILOT_PLUGIN_DATA"]) {
+  test(`hooks stay silent when ${name} is set`, t => {
+    const { env, configure, invoke } = fixture(t);
+    configure();
+    const event = { hook_event_name: "PreToolUse", session_id: "a", tool_name: "Agent", tool_input: {} };
+    assert.equal(invoke("plan-gate", event).permissionDecision, "deny");
+    env[name] = "set";
+    assert.equal(invoke("plan-gate", event), undefined);
+  });
+}
 
 test("hooks stay silent in Codex", t => {
   const { env, state, configure, invoke } = fixture(t);

@@ -8,7 +8,9 @@ export function dataDir(env = process.env) {
 
 const tools = ["codex", "agy", "commandcode"];
 const switches = ["planGate", "requireAgentModel", "lessonsReminder"];
-export const HOSTS = ["claude", "codex", "agy"];
+// Apps Audra can be set up in. Only the first three are also tools and can advise from another app.
+export const ADVISORS = ["claude", "codex", "agy"];
+export const APPS = [...ADVISORS, "cursor", "copilot", "opencode", "other"];
 export const MODES = ["single", "subagents"];
 
 const isObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -20,10 +22,12 @@ export function isEnabled(config, tool) {
 
 function validHosts(config) {
   if (!("hosts" in config)) return true;
-  // Command Code can't be a host or an advisor.
-  return isObject(config.hosts) && Object.entries(config.hosts).every(([host, entry]) =>
-    HOSTS.includes(host) && isEnabled(config, host) && isObject(entry) && MODES.includes(entry.mode) &&
-    HOSTS.includes(entry.advisor) && isEnabled(config, entry.advisor));
+  // Command Code can't be an app or an advisor. An advisor is one of the three tools, or the app's own
+  // main session, written as the app's name.
+  return isObject(config.hosts) && Object.entries(config.hosts).every(([app, entry]) =>
+    APPS.includes(app) && (!ADVISORS.includes(app) || isEnabled(config, app)) &&
+    isObject(entry) && MODES.includes(entry.mode) &&
+    (entry.advisor === app || (ADVISORS.includes(entry.advisor) && isEnabled(config, entry.advisor))));
 }
 
 export function valid(config) {
