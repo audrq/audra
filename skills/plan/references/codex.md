@@ -10,9 +10,10 @@ Replace the placeholders. In Bash, feed the brief on stdin.
 codex exec -m <model> --effort <level> -s read-only -C "<folder>" -o "<result.txt>" - < brief.md
 ```
 
-In PowerShell, pipe the text instead.
+In PowerShell, set the output encoding and pipe the text instead. Windows PowerShell 5.1 otherwise damages non-English text.
 
 ```powershell
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
 Get-Content -Raw -Encoding UTF8 brief.md | codex exec -m <model> --effort <level> -s read-only -C "<folder>" -o "<result.txt>" -
 ```
 

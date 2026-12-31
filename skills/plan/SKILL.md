@@ -5,9 +5,15 @@ description: Use before starting a project, feature or behavior change, before d
 
 # Plan and review the work
 
-Reply in the user's language. **Read `config.json` first.** Look in `AUDRA_HOME` if set, otherwise in `<CLAUDE_CONFIG_DIR>/audra` or, by default, `~/.claude/audra`. Use the [setup schema](../setup/SKILL.md). If the file is missing or invalid, use the **Claude only** column and mention `/audra:setup` once. Continue with the task.
+Reply in the user's language. **Read `config.json` first.** Look in `AUDRA_HOME` if set, otherwise in `<CLAUDE_CONFIG_DIR>/audra` or, by default, `~/.claude/audra`. Use the [setup schema](../setup/SKILL.md). If the file is missing or invalid, use the **Claude only** column and mention `/audra:setup` once (in Codex and Antigravity, users ask for the Audra setup skill by name). Continue with the task.
 
-Use only tools the user enabled in `tools`. Choose the enabled tool best suited to the job; between equally suitable tools, prefer the one with more remaining quota, and use `codePreference` only to break ties. For other tasks, consider the external column only if a listed tool is enabled and suitable. Otherwise use the Claude column. If no available tool can do the work, say what is missing.
+Then read `hosts.<current app>`, where the app is `claude`, `codex` or `agy`:
+
+- **No entry or no config:** in Claude Code, follow this skill as written. In Codex or Antigravity, work in the session as in `single` and suggest running setup once.
+- **`single`:** do all the work in this session. Skip choosing workers, the quota check and the project card. The [advisor](#ask-the-advisor) step still applies when the advisor is another tool.
+- **`subagents`:** delegate with the app's own subagents or the enabled external CLIs. In Claude Code use Agent. In Codex use `spawn_agent` with an explicit model and reasoning effort. In Antigravity use its subagents.
+
+Use only tools the user enabled in `tools`. A missing `tools.claude` means Claude is on. Choose the enabled tool best suited to the job; between equally suitable tools, prefer the one with more remaining quota, and use `codePreference` only to break ties. For other tasks, consider the external column only if a listed tool is enabled and suitable. Otherwise use the Claude column. If no available tool can do the work, say what is missing.
 
 Follow the user's and project's rules throughout. This skill grants no permission to send data, change files, commit, push, merge, delete or publish. Pass the same limits to every worker.
 
@@ -28,6 +34,8 @@ Follow the user's and project's rules throughout. This skill grants no permissio
 
 Classify the work itself. For example, split a sign-in screen into layout and security decisions. Establish the architecture before handing off implementation. Model names below refer to families. Read the available models from the tools before choosing an actual ID.
 
+In `subagents` mode, use `workers-<host>.md` next to `config.json` if it exists. It replaces the table below.
+
 | Work | Claude only | With external tools | Usual max effort |
 |---|---|---|---|
 | Architecture and planning | Opus | Opus | high |
@@ -43,9 +51,20 @@ Classify the work itself. For example, split a sign-in screen into layout and se
 | Tests and verification | Haiku or Sonnet | Gemini Neon, Codex or Command Code | medium |
 | Code review outside security | A different Claude model from the author | An independent reviewer, preferably Codex read-only, then Gemini or Command Code | medium for Sonnet, high for others |
 | Routine batch edits | Haiku or Sonnet | Command Code or Gemini Neon | medium |
-| Final check | Main session | Main session | — |
+| Verify and report the result | Main session | Main session | — |
 
-Read the relevant guide before calling [Codex](references/codex.md), [Antigravity](references/agy.md) or [Command Code](references/commandcode.md). Choose the enabled tool that does the job best. Between equally suitable tools, prefer the one with more remaining quota and use `codePreference` only to break ties. Don't wait for one tool's quota to run out before using another. Avoid repeated cheap attempts that use more capacity overall.
+Read the relevant guide before calling [Codex](references/codex.md), [Antigravity](references/agy.md), [Command Code](references/commandcode.md) or, from another app, [Claude Code](references/claude-cli.md). Choose the enabled tool that does the job best. Between equally suitable tools, prefer the one with more remaining quota and use `codePreference` only to break ties. Don't wait for one tool's quota to run out before using another. Avoid repeated cheap attempts that use more capacity overall.
+
+## Ask the advisor
+
+`hosts.<current app>.advisor` names who reviews the plan and the result. Without an entry, skip this section. For work that needs a written plan, architecture or security, ask the advisor to review the plan before starting and the result before you report it done. Skip small jobs.
+
+- If the advisor is the current app, the main session does both reviews.
+- Otherwise call the advisor's CLI read-only, following its guide. Send the goal, the plan and the relevant paths or diff. Choose a model and effort suited to the difficulty.
+- The advisor only gives advice. The main session decides, and the user's instructions come first.
+- If the advisor is unavailable or out of quota, say so and continue with the main session's own check.
+
+In Claude Code, the plan, card and quota checks still apply to these calls, even in `single` mode. Take the steps an enabled check requires.
 
 ## Check remaining quota
 
@@ -86,7 +105,7 @@ Check the agent's recorded model or the CLI invocation and result. If you can't 
 
 ## Attach the project card
 
-If `projectCards` is `true` and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and Codex read-only, review and resume runs don't need a card. Antigravity, Command Code and `claude -p` calls need the card even for a read-only review.
+If `projectCards` is `true`, or the app is Codex or Antigravity in `subagents` mode, and the folder is a Git repository, do this before delegating work that writes to it. Read-only agents and Codex read-only, review and resume runs don't need a card. Antigravity, Command Code and `claude -p` calls need the card even for a read-only review.
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/project-card.mjs" status --cwd "<project>"`. If that path doesn't resolve, the script is at `../../scripts/project-card.mjs` relative to this skill's folder.
 2. If the card is `missing` or `stale`, run [introduce](../introduce/SKILL.md) first.

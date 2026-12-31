@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 export const root = fileURLToPath(new URL("../", import.meta.url));
 export const defaults = {
   version: 1,
-  tools: { codex: false, agy: false, commandcode: false },
+  tools: { claude: true, codex: false, agy: false, commandcode: false },
+  hosts: { claude: { mode: "subagents", advisor: "claude" } },
   codePreference: ["claude"],
   planGate: true,
   requireAgentModel: true,
@@ -22,7 +23,7 @@ export function fixture(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, "audra");
   const state = path.join(dir, "state");
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, AUDRA_HOME: "", AUDRA_STATE: state };
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: dir, AUDRA_HOME: "", AUDRA_STATE: state, PLUGIN_ROOT: "" };
   fs.mkdirSync(home);
 
   function configure(values = {}) {

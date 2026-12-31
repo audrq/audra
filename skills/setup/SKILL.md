@@ -1,36 +1,60 @@
 ---
 name: setup
-description: Use only when the user runs /audra:setup or explicitly asks to set up Audra or change its settings.
+description: Use only when the user runs /audra:setup or explicitly asks to set up Audra or change its settings in Claude Code, Codex or Antigravity.
 ---
 
 # Set up Audra
 
-Reply in the user's language. Leave `CLAUDE.md` and `settings.json` alone.
+Reply in the user's language. Leave `CLAUDE.md` and `settings.json` alone. Never install a tool without the user's yes. Never sign in or change a Windows setting for them.
 
-1. Find the data directory. Use `AUDRA_HOME` if set, otherwise `<CLAUDE_CONFIG_DIR>/audra`, falling back to `~/.claude/audra`. Read any existing `config.json` there. Keep the user's current choices as defaults when changing settings. If an existing config lacks `titleReminder`, `projectCards` or `quotaCheck`, that switch is off. Ask whether to enable it.
-2. Check only the version commands below. Report which tools responded. If a command fails, say you couldn't verify it. A version doesn't confirm that the user is signed in. Never install anything or sign in without asking first.
+The script is `${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs`. If that path doesn't resolve, use `../../scripts/setup.mjs` relative to this skill's folder.
 
-   - `codex --version`
-   - `agy --version`
-   - `commandcode --version`, falling back to `cmdc --version`
+## Before the questions
 
-3. Ask the following together in **one round**. Show your recommendations and let the user accept them all at once. Skip questions they've already answered.
+1. Read `config.json` in the data directory if it exists. That's `AUDRA_HOME` if set, otherwise `<CLAUDE_CONFIG_DIR>/audra`, falling back to `~/.claude/audra`. Current choices are the defaults. A missing `titleReminder`, `projectCards` or `quotaCheck` is off. A missing `tools.claude` means on.
+2. Run `node "<script>" check`. It prints the platform, the Developer Mode state and each tool's version. `null` means the tool wasn't found, and `install` holds the official install command for each of those. A version doesn't prove sign-in, so report found tools as "installed, sign-in not verified".
+3. On Windows, give the **Developer Mode notice** before any question. Say whether it's on, off or unknown. It lets programs create symbolic links without administrator rights, which some Git projects and developer tools need. Audra works without it. If it's off, give the path: open Settings, search for "Developer settings" and turn on Developer Mode. Mention that it loosens a Windows safeguard, so the choice is theirs. Continue either way.
 
-   - Which detected tools may Claude use? External CLIs send code and files to their providers. Recommend Claude alone unless the user wants to share work with a provider.
-   - Which tool order should break ties between equally suitable tools when writing code? Recommend the user's preferred enabled tool first and Claude last. For Claude alone use `["claude"]`.
-   - **Plan gate** (recommended on) — require the plan skill before delegating, including after compaction?
-   - **Agent model check** (recommended on) — require an explicit model, block forks that inherit the main model, and cap Sonnet and Haiku at medium effort?
-   - **Lessons reminder** (recommended on) — suggest checking local lessons after repeated failures or commands?
-   - **Title reminder** (recommended on) — remind Claude to name the session and check the title occasionally in apps that support `set_session_title`?
-   - **Project cards** (recommended on) — require a project card before work that writes to a Git project, and keep the card outside the project?
-   - **Quota check** (recommended on) — require checking remaining capacity with `scripts/quota.mjs` before delegating to agents or external CLIs?
+## Questions
 
-4. Once the user answers, create the data directory and its `lessons/` subdirectory if missing. Preserve existing lessons. Write UTF-8 JSON to `config.json` in the data directory. Here's the Claude-only example.
+Ask one step at a time with the app's question tool, or as a short numbered list if there is none. Recommend an option in each step and skip what the user has already answered.
+
+1. **App.** Is Audra being set up in Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`)? Recommend the app this session runs in.
+2. **Way of working.** With `single`, the session does all the work itself. It's simple and uses one tool's capacity. With `subagents`, work goes to subagents and the other enabled tools. It suits larger work and spreads the load.
+3. **Memberships.** Which of Claude, Codex, Antigravity (Gemini) and Command Code does the user have? The chosen app is always on. Explain that the other tools receive the code and prompts sent to them. The apps share this list, so a tool stays on while another app's entry needs it. To drop a membership whose app has its own entry, ask the user before removing that entry, then list the app in `removeHosts`. If another app uses the tool as its advisor, change the advisor in that app first or remove its entry too.
+
+   Before the next step, handle each chosen tool whose version is `null`, except the current app, which stays on because its desktop app can run without the CLI. Never enable such a tool silently. Say it wasn't found, show its command from `install` and ask: install it now, or leave it off for now?
+   - **Install now:** run that exact command only after an explicit yes for that tool. The Windows `irm` commands need PowerShell. The user may also run it themselves. Then run `check` again. If the tool still isn't found, leave it off, explain that a new terminal or app restart may be needed for PATH and suggest rerunning setup afterwards. The user signs in themselves.
+   - **Leave off:** set `tools.<name>` to `false`, so it's in neither the worker table nor the advisor choices. The user can rerun setup after installing it.
+   - **Already on in the saved config:** say that the check now fails and ask the same question, with keeping it on as a third option. Don't switch it off without asking.
+4. **Advisor.** Who reviews the plan and does the final check: Claude, Codex or Gemini (`agy`)? Offer only the memberships that are on and recommend the current app. Command Code can't be the advisor. The advisor can differ from the app. In Codex with Claude as advisor, the main session asks a suitable Claude model.
+5. **Checks.** In Claude Code, offer the six switches together, all recommended on:
+   - `planGate`: require the plan skill before delegating, including after compaction.
+   - `requireAgentModel`: require an explicit model, block forks, and cap Sonnet and Haiku at medium effort.
+   - `lessonsReminder`: suggest checking lessons after repeated failures or commands.
+   - `titleReminder`: remind Claude to name the session in apps that support `set_session_title`.
+   - `projectCards`: require a project card before delegating work that writes to a Git project.
+   - `quotaCheck`: require checking remaining capacity before delegating.
+
+   If the config has `hosts` but no `hosts.claude` and every switch is false or missing, those values came from a first setup in another app. Don't use them as defaults. Offer all six as on and send all six answers explicitly. In every other case the saved values are the defaults.
+
+   In Codex and Antigravity, don't ask. Say that these automatic checks work only in Claude Code and that the skills guide the same steps here.
+
+## Save
+
+Write the answers to a JSON file in a temporary folder, then run `node "<script>" save --host <claude|codex|agy> --input "<answers.json>"`. If the app's sandbox blocks writing to the data directory, ask the user for permission.
+
+The answers may hold `mode`, `advisor`, `tools`, `codePreference`, `removeHosts` and the six switches. Include only what the user answered, since everything else keeps its saved value. `removeHosts` lists other apps, such as `["codex"]`, whose entry and worker table should go. Turn the tool itself off in `tools`. `codePreference` breaks ties between equally suitable tools. Leave it out unless the user states an order. Never store credentials.
+
+The script validates the answers, keeps existing lessons and the other apps' entries unless you remove them, and writes `config.json`. In `subagents` mode it also writes the worker table, `workers-<host>.md`. Exit code 1 with an invalid existing config means nothing was overwritten. Show the user the problem and let them decide. Exit code 2 means the answers need correcting.
+
+A Claude-only setup produces this file:
 
 ```json
 {
   "version": 1,
-  "tools": { "codex": false, "agy": false, "commandcode": false },
+  "tools": { "claude": true, "codex": false, "agy": false, "commandcode": false },
+  "hosts": { "claude": { "mode": "subagents", "advisor": "claude" } },
   "codePreference": ["claude"],
   "planGate": true,
   "requireAgentModel": true,
@@ -41,6 +65,4 @@ Reply in the user's language. Leave `CLAUDE.md` and `settings.json` alone.
 }
 ```
 
-Use booleans for every switch. List each preferred tool at most once, in tie-breaking order, using only enabled names from `codex`, `agy`, `commandcode` and `claude`. Never store credentials.
-
-5. Read the file back, verify the choices and the lessons directory, then show the path, enabled tools, code order and each switch. Explain that rerunning `/audra:setup` changes these choices. Setting a switch to `false` turns off that check. Setting all six to `false` leaves just the skills. To return to Claude alone, disable all external tools and use `["claude"]`.
+Show the saved choices, the config path and, in `subagents` mode, the worker table. Say that running setup again changes any choice: `/audra:setup` in Claude Code, or asking for the Audra setup skill by name in Codex and Antigravity.

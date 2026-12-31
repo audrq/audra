@@ -10,6 +10,14 @@ agy -p "<task>" --model <model> --print-timeout 300s
 
 With project cards on, pass the file written by `project-card.mjs brief`, for example `agy -p "$(cat <file>)"`.
 
-For read-only analysis, ask for findings only and use a read-only environment if you need enforcement. A prompt alone cannot enforce file access. For approved edits, specify the allowed files and work in an isolated worktree. Keep normal permission checks in place. Review the changes and run the tests in the main session.
+For advice or review, ask for findings only and add `--mode plan`. Run it in a throwaway copy or worktree, not in the project itself.
+
+```sh
+agy -p "<task>" --model <model> --mode plan --print-timeout 300s
+```
+
+Plan mode is not a guaranteed write barrier. Afterwards, check that nothing changed in the copy or worktree, for example by comparing `git status` and `git diff` from before and after. A new worktree holds only committed files, so put any uncommitted diff in the prompt.
+
+For approved edits, specify the allowed files and work in an isolated worktree. Keep normal permission checks in place. Review the changes and run the tests in the main session.
 
 The provider receives the prompt and any uploaded files. Check permission before sharing private code or other sensitive material.

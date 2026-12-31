@@ -35,6 +35,42 @@ test("config requires the original switches, known tools and a preference list w
   assert.deepEqual(loadConfig(home).codePreference, ["agy", "claude"]);
 });
 
+test("files from 0.5 stay valid and host entries are checked", t => {
+  const { home, configure } = fixture(t);
+  const tools = { codex: true, agy: false, commandcode: true };
+  configure({ tools, hosts: undefined });
+  assert.deepEqual(loadConfig(home).tools, tools);
+  configure({ tools: { ...tools, claude: false }, hosts: { codex: { mode: "subagents", advisor: "codex" } } });
+  assert.ok(loadConfig(home));
+  configure({ tools, hosts: { codex: { mode: "single", advisor: "claude" } } });
+  assert.ok(loadConfig(home));
+  const entry = { mode: "single", advisor: "claude" };
+  for (const bad of [
+    { tools: { ...tools, claude: "yes" } },
+    ...[null, [], "claude", { other: entry }, { commandcode: entry }, { claude: null }, { claude: { mode: "single" } },
+      { claude: { ...entry, mode: "both" } }, { claude: { ...entry, advisor: "commandcode" } },
+      { claude: { ...entry, advisor: "agy" } }, { agy: entry }].map(hosts => ({ tools, hosts })),
+    { tools: { ...tools, claude: false }, hosts: { claude: { mode: "single", advisor: "codex" } } },
+    { tools: { ...tools, claude: false }, hosts: { codex: entry } },
+  ]) {
+    configure(bad);
+    assert.equal(loadConfig(home), null, JSON.stringify(bad));
+  }
+});
+
+test("hooks stay silent in Codex", t => {
+  const { env, state, configure, invoke } = fixture(t);
+  configure();
+  const event = { hook_event_name: "PreToolUse", session_id: "a", tool_name: "Agent", tool_input: {} };
+  assert.equal(invoke("plan-gate", event).permissionDecision, "deny");
+  env.PLUGIN_ROOT = "plugin";
+  const failure = { hook_event_name: "PostToolUseFailure", session_id: "a", tool_name: "Read", error: "missing" };
+  for (const script of ["plan-gate", "card-gate", "quota-gate"]) assert.equal(invoke(script, event), undefined);
+  for (let i = 0; i < 3; i++) assert.equal(invoke("lessons-reminder", failure), undefined);
+  assert.equal(invoke("title-reminder", { hook_event_name: "UserPromptSubmit", session_id: "a", prompt: "hi" }), undefined);
+  assert.equal(existsSync(state), false);
+});
+
 test("missing, invalid and disabled config leave all hooks silent with no state", t => {
   const { state, configure, invoke } = fixture(t);
   for (const config of [undefined, "{", { planGate: 1 },

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0
+
+- Audra now installs in Codex and Antigravity as well as Claude Code. All three share the same settings, project cards and lessons. The automatic checks still work only in Claude Code.
+- Setup now goes one step at a time: app, way of working, memberships, advisor and checks. On Windows it first says whether Developer Mode is on, and never changes it.
+- When a chosen tool isn't found, setup shows its official install command and asks whether to install it or leave it off. It never installs anything without your yes.
+- Added two ways of working. In `single` mode the session does everything itself. In `subagents` mode setup writes a worker table that matches your tools.
+- Added an advisor that reviews the plan and does the final check. It can be Claude, Codex or Gemini, whichever app you work in.
+- Added `scripts/setup.mjs`, which checks the computer, saves the answers without overwriting a broken config and prints the worker table.
+- Added a guide for calling Claude Code from the other apps. Claude can now be turned off as a tool, and the quota check then skips it.
+- Upgrading from 0.5? Your settings still work. Run `/audra:setup` again for the new choices.
+- Installed an earlier version in Codex or Antigravity? Update it, since 0.5 didn't work properly there. In Antigravity, run `agy plugin uninstall audra` first, then install again. Your settings, cards and lessons stay.
+
 ## 0.5.0
 
 - Capped Sonnet and Haiku at medium effort: when medium isn't enough, move up a model at a lower effort (for example, Sonnet to Opus at low) instead of raising effort. External models without a stronger sibling in use may still use high. The agent model check now enforces this cap for Agent calls; external CLI calls are guided by `/audra:plan` and are not blocked for effort.

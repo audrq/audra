@@ -8,11 +8,30 @@ export function dataDir(env = process.env) {
 
 const tools = ["codex", "agy", "commandcode"];
 const switches = ["planGate", "requireAgentModel", "lessonsReminder"];
+export const HOSTS = ["claude", "codex", "agy"];
+export const MODES = ["single", "subagents"];
 
-function valid(config) {
+const isObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+// tools.claude was added in 0.6.0. A missing key means true.
+export function isEnabled(config, tool) {
+  return tool === "claude" ? config?.tools?.claude !== false : config?.tools?.[tool] === true;
+}
+
+function validHosts(config) {
+  if (!("hosts" in config)) return true;
+  // Command Code can't be a host or an advisor.
+  return isObject(config.hosts) && Object.entries(config.hosts).every(([host, entry]) =>
+    HOSTS.includes(host) && isEnabled(config, host) && isObject(entry) && MODES.includes(entry.mode) &&
+    HOSTS.includes(entry.advisor) && isEnabled(config, entry.advisor));
+}
+
+export function valid(config) {
   if (config?.version !== 1) return false;
   if (!tools.every(key => typeof config.tools?.[key] === "boolean")) return false;
+  if ("claude" in config.tools && typeof config.tools.claude !== "boolean") return false;
   if (!switches.every(key => typeof config[key] === "boolean")) return false;
+  if (!validHosts(config)) return false;
   // Added after 0.1.0, so older files may not have them. A missing switch is off.
   if (["titleReminder", "projectCards", "quotaCheck"].some(key => key in config && typeof config[key] !== "boolean")) return false;
 

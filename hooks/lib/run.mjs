@@ -10,6 +10,8 @@ export async function runHook(url, handler) {
     process.stdin.setEncoding("utf8");
     let raw = "";
     for await (const chunk of process.stdin) raw += chunk;
+    // Codex loads these hooks too and sets PLUGIN_ROOT. Its transcripts differ, so stay silent there.
+    if (process.env.PLUGIN_ROOT) return;
     const input = JSON.parse(raw.replace(/^\uFEFF/, ""));
     if (!input || typeof input !== "object" || input.agent_id) return;
     const config = loadConfig();

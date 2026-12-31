@@ -174,7 +174,7 @@ function requireCard(project) {
   return card;
 }
 
-function writeAtomic(file, text) {
+export function writeAtomic(file, text) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   try {

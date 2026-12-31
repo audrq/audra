@@ -27,6 +27,13 @@ test("the package, plugin and marketplace describe the same release", () => {
   assert.equal(pkg.version, plugin.version);
   assert.equal(entry.version, undefined, "keep the plugin version in plugin.json only");
   assert.ok(read("CHANGELOG.md").split(/\r?\n/).includes("## " + plugin.version));
+
+  const shared = Object.fromEntries(["name", "version", "description", "author", "homepage", "repository", "license"]
+    .map(key => [key, plugin[key]]));
+  assert.deepEqual(json(".antigravity-plugin/plugin.json"), shared);
+  assert.deepEqual(json(".codex-plugin/plugin.json"), { ...shared, skills: "./skills/", hooks: {} });
+  // Antigravity's converter would pick these up and run a bare node.
+  for (const file of ["plugin.json", "hooks.json"]) assert.ok(!fs.existsSync(path.join(root, file)), file);
 });
 
 test("each event runs exactly the intended Node hook", () => {

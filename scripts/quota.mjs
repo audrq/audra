@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "../hooks/lib/config.mjs";
+import { isEnabled, loadConfig } from "../hooks/lib/config.mjs";
 
 const USAGE = `Usage:
   node quota.mjs [--json]`;
@@ -80,7 +80,7 @@ function envValue(env, target) {
   return "";
 }
 
-function resolveExe(name, env = process.env) {
+export function resolveExe(name, env = process.env) {
   if (/[\\/]/.test(name)) {
     if (process.platform === "win32" && !isFile(name) && !/\.[a-z0-9]+$/i.test(name)) {
       for (const ext of [".exe", ".cmd", ".bat"]) {
@@ -526,7 +526,7 @@ export function formatReport(data, { now = new Date(), timeZone } = {}) {
 
 // Subprocess execution and aggregation
 
-function runCommand(exe, args, { env = process.env, timeoutMs = TIMEOUT_MS } = {}) {
+export function runCommand(exe, args, { env = process.env, timeoutMs = TIMEOUT_MS } = {}) {
   return new Promise(resolve => {
     if (/[\r\n\0]/.test(exe) || args.some(a => /[\r\n\0]/.test(a))) {
       resolve({ ok: false, stdout: "", stderr: "" });
@@ -584,7 +584,7 @@ function runCommand(exe, args, { env = process.env, timeoutMs = TIMEOUT_MS } = {
     }, timeoutMs);
 
     child.on("error", () => finish({ ok: false, stdout: "", stderr: "" }));
-    child.on("close", code => finish({ ok: code === 0, stdout, stderr }));
+    child.on("close", code => finish({ ok: code === 0, code, stdout, stderr }));
     child.stdin.on("error", () => {});
     child.stdin.end();
   });
@@ -621,10 +621,11 @@ export async function readQuotas({
   env = process.env,
 } = {}) {
   const enabled = config?.tools ?? {};
-  const tasks = {
-    claude: readClaudeQuota(claudeBin(env), claudeEnv(env), now, run, timeoutMs)
-      .catch(() => unavailable(null, { models: [] })),
-  };
+  const tasks = {};
+  if (isEnabled(config, "claude")) {
+    tasks.claude = readClaudeQuota(claudeBin(env), claudeEnv(env), now, run, timeoutMs)
+      .catch(() => unavailable(null, { models: [] }));
+  }
   if (enabled.agy) {
     tasks.agy = readAgyQuota(agyBin(env), env, run, timeoutMs)
       .catch(() => ({ agyGemini: unavailable(), agyClaudeGpt: unavailable() }));
@@ -637,12 +638,13 @@ export async function readQuotas({
   }
 
   const [claude, agy, codex] = await Promise.all([
-    tasks.claude,
+    tasks.claude ?? null,
     tasks.agy ?? null,
     tasks.codex ?? null,
   ]);
 
-  const tools = { claude };
+  const tools = {};
+  if (claude) tools.claude = claude;
   if (enabled.agy) {
     tools.agyGemini = agy.agyGemini;
     tools.agyClaudeGpt = agy.agyClaudeGpt;

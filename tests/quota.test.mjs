@@ -295,6 +295,12 @@ test("readQuotas queries only enabled tools in parallel and tolerates failures",
   });
   assert.equal(fromStderr.tools.claude.status, "ok");
   assert.equal(fromStderr.tools.claude.fiveHour.remaining, 80);
+
+  // Claude is skipped when it's turned off.
+  const before = calls.length;
+  const noClaude = await readQuotas({ config: { tools: { claude: false, commandcode: true } }, now, run: fakeRun, env: {} });
+  assert.deepEqual(Object.keys(noClaude.tools), ["commandcode"]);
+  assert.equal(calls.length, before);
 });
 
 test("CLI runs real subprocess with tmpdir cwd, clean env, timeout handling and --json output", t => {

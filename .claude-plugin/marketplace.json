@@ -1,6 +1,6 @@
 {
   "name": "audra",
-  "description": "Audra, a planning and model-selection plugin for Claude Code.",
+  "description": "Audra, a planning and model-selection plugin for Claude Code, Codex and Antigravity.",
   "owner": {
     "name": "Furky"
   },
@@ -8,7 +8,7 @@
     {
       "name": "audra",
       "source": "./",
-      "description": "Plan work in Claude Code, choose a model for each task, and learn from repeated failures."
+      "description": "Plan work in Claude Code, Codex or Antigravity, choose a model for each task, and learn from repeated failures."
     }
   ]
 }
