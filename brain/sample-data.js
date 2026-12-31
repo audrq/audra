@@ -168,5 +168,34 @@
     if (to !== from) link(from, to, "Ortak etiket: " + from.tags[0]);
   }
 
-  Brain.sampleData = { projects: PROJECTS.map(([id, name]) => ({ id, name })), notes, links };
+  const projects = PROJECTS.map(([id, name]) => ({ id, name }));
+
+  // The demonstration of index.html#demo: an empty brain, two projects, a search and an opened note. Each step waits and
+  // then hands the page an event as the server would; `graph` is what the server would answer from then on.
+  function sampleDemo() {
+    const graphOf = count => {
+      const joined = projects.slice(0, count);
+      const kept = notes.filter(note => count && (note.project === null || joined.some(({ id }) => id === note.project)));
+      const ids = new Set(kept.map(note => note.id));
+      return { projects: joined, notes: kept, links: links.filter(({ from, to }) => ids.has(from) && ids.has(to)) };
+    };
+    const [empty, one, two] = [0, 1, 2].map(graphOf);
+    const grow = (before, after) => ({
+      kind: "grow", project: after.projects.at(-1).name, total: after.notes.length,
+      added: after.notes.filter(note => !before.notes.includes(note)).map(note => note.id),
+    });
+    const found = two.notes.filter(note => note.project && note.tags[0] === "test").map(note => note.id);
+    return {
+      start: empty,
+      steps: [
+        { wait: 5000, graph: one, event: grow(empty, one) },
+        { wait: 9000, graph: two, event: grow(one, two) },
+        { wait: 9000, event: { kind: "search", query: "test", results: found.slice(0, 20), total: found.length } },
+        { wait: 11000, event: { kind: "show", id: found[0] } },
+      ],
+    };
+  }
+
+  Brain.sampleData = { projects, notes, links };
+  Brain.sampleDemo = sampleDemo;
 })(globalThis.Brain ??= {});

@@ -2,7 +2,7 @@
 (Brain => {
   "use strict";
 
-  const { TAU, clamp } = Brain.base;
+  const { TAU, clamp, ramp } = Brain.base;
   const { R } = Brain.layout;
 
   const TURN_SPEED = -0.007;
@@ -21,6 +21,9 @@
     // What stays framed when the free area changes: { notes, pose, least }.
     let subject = null;
     let intro = null;
+    // The view to return to after a visit, and the time since a gentle flight began.
+    let back = null;
+    let gentle = null;
     let sway = 0;
     const self = {
       goal, atHome: true, homeDist: 2000, spin: 0, lens: null,
@@ -30,7 +33,7 @@
       get inIntro() {
         return Boolean(intro);
       },
-      project, radiusAt, discAngle, look, step, refit, goHome, flyToCluster, flyToNote, zoomAt, pan, rotate, jump, startIntro,
+      project, radiusAt, discAngle, look, step, refit, goHome, flyToCluster, flyToNote, visit, leave, stay, zoomAt, pan, rotate, jump, startIntro,
     };
 
     function discAngle() {
@@ -126,7 +129,7 @@
     }
 
     function goHome() {
-      subject = null;
+      subject = back = gentle = null;
       self.atHome = true;
       refit();
     }
@@ -136,6 +139,7 @@
 
     function flyTo(next) {
       self.atHome = false;
+      back = gentle = null;
       subject = next;
       refit();
     }
@@ -148,8 +152,33 @@
       flyTo({ notes: [note, ...note.links.map(link => link.note)], pose, least: 430 });
     }
 
+    // Turns to some notes, the most important one first, and remembers where the view was.
+    function visit(notes, least) {
+      const from = back || { atHome: self.atHome, subject, goal: { ...goal } };
+      const [first] = notes;
+      const yaw = first.cluster.arm ? Math.atan2(first.x, first.z) + 0.22 : goal.yaw;
+      flyTo({ notes, pose: { yaw, pitch: view.compact ? 0.85 : 0.58, roll: view.compact ? -0.12 : -0.06 }, least });
+      back = from;
+      gentle = 0;
+    }
+    // Ends a visit.
+    function leave() {
+      if (!back) return;
+      const from = back;
+      if (from.atHome) goHome();
+      else {
+        flyTo(from.subject);
+        if (!from.subject) setGoal(from.goal);
+      }
+      gentle = 0;
+    }
+    // Makes the present view the user's own.
+    function stay() {
+      back = null;
+    }
+
     function letGo() {
-      subject = null;
+      subject = back = gentle = null;
       self.atHome = false;
     }
 
@@ -203,11 +232,11 @@
       // Away from the overview the camera rides along with the disc.
       const angle = dt * TURN_SPEED;
       const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-      for (const c of [now, goal]) {
+      for (const c of back ? [now, goal, back.goal] : [now, goal]) {
         [c.x, c.z] = [c.x * cos - c.z * sin, c.x * sin + c.z * cos];
         c.yaw -= angle;
       }
-      if (subject) subject.pose.yaw -= angle;
+      for (const framed of [subject, back?.subject]) if (framed) framed.pose.yaw -= angle;
     }
 
     function stepIntro(dt) {
@@ -240,7 +269,12 @@
     // Advances by dt seconds and tells whether the camera is under way. `ready` lets the opening flight begin.
     function step(dt, { drifting, held, ready }) {
       if (drifting) drift(dt);
-      if (!intro) return approach(dt, held ? 18 : 3.6);
+      if (!intro) {
+        if (gentle !== null) gentle += dt;
+        const moving = approach(dt, held ? 18 : gentle === null ? 3.6 : 2.6 * ramp(0, 0.9, gentle));
+        if (!moving) gentle = null;
+        return moving;
+      }
       stepIntro(ready ? dt : 0);
       return ready;
     }

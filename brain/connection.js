@@ -10,7 +10,14 @@
   const PING_MS = 60000;
   const SEARCH_DELAY_MS = 160;
   const MAX_QUERY_CHARS = 500;
+  // The server lets a request for events wait up to 25 seconds.
+  const EVENTS_MS = 40000;
+  const GAP_MS = 250;
+  const RETRY_MS = 1000;
+  const MAX_RETRY_MS = 30000;
   const NO_ROUTE = [404, 405, 501];
+  // Not a real code: it plays the demonstration, and only on a page without a brain server.
+  const DEMO = "demo";
 
   // reason: "expired", "stopped", "slow", "missing" or "failed".
   const problem = (reason, status) => Object.assign(new Error(reason), { reason, status });
@@ -19,6 +26,8 @@
   function create({ fetch, location, history, storage, setTimer = setTimeout, clearTimer = clearTimeout }) {
     let token = "";
     let currentSearch = null;
+    // The latest event the page knows. Undefined when the server didn't say; null when it has no events at all.
+    let last;
 
     // Storage can be switched off; then the token lasts until the page is reloaded.
     function remember(value) {
@@ -37,7 +46,7 @@
     // Keeps the code out of the address bar and the history.
     function takeCode() {
       const code = location.hash.slice(1);
-      if (code) history.replaceState(null, "", location.pathname + location.search);
+      if (code && code !== DEMO) history.replaceState(null, "", location.pathname + location.search);
       return code;
     }
 
@@ -83,16 +92,31 @@
       }
     }
 
-    // Resolves to { graph }, { sample: true } or { reason }.
+    // Asked before the graph is loaded, so nothing is missed in between.
+    async function findLast(options) {
+      try {
+        const answer = await request("/api/events", options);
+        last = Number.isInteger(answer?.last) ? answer.last : null;
+      } catch (error) {
+        if (error.reason === "expired") throw error;
+        last = NO_ROUTE.includes(error.status) ? null : undefined;
+      }
+    }
+
+    const graph = options => request("/api/graph", { limit: GRAPH_MS, ...options });
+
+    // Resolves to { graph }, { sample: true } or { reason }. With sample data, `demo` asks for the demonstration.
     async function connect({ onSlow } = {}) {
       const code = takeCode();
-      if (location.protocol === "file:") return { sample: true };
+      const sample = code === DEMO ? { sample: true, demo: true } : { sample: true };
+      if (location.protocol === "file:") return sample;
       recall();
       try {
-        if (!await isBrainServer({ onSlow })) return { sample: true };
+        if (!await isBrainServer({ onSlow })) return sample;
         if (code) await exchange(code, { onSlow });
         if (!token) return { reason: "expired" };
-        return { graph: await request("/api/graph", { limit: GRAPH_MS, onSlow }) };
+        await findLast({ onSlow });
+        return { graph: await graph({ onSlow }) };
       } catch ({ reason }) {
         if (reason === "expired") remember("");
         return { reason: reason === "missing" ? "failed" : reason };
@@ -140,7 +164,46 @@
       page.addEventListener("visibilitychange", ping);
     }
 
-    return { connect, search, cancelSearch, note, watch };
+    // Waits for events while the page is visible. onEvents gets each batch in order; onReset means some were missed.
+    // When either rejects, the same batch comes again after a pause.
+    async function follow(page, { onEvents, onReset }) {
+      let waiting = null;
+      let wake = () => {};
+      let delay = RETRY_MS;
+      // Ends early when the page is shown again; without a time only then.
+      const pause = ms => new Promise(resolve => {
+        wake = resolve;
+        if (ms) setTimer(resolve, ms);
+      });
+      page.addEventListener("visibilitychange", () => (page.hidden ? waiting?.abort() : wake()));
+      while (last !== null) {
+        if (page.hidden) {
+          await pause();
+          continue;
+        }
+        const cancel = waiting = new AbortController();
+        try {
+          const answer = await request("/api/events" + (last === undefined ? "" : "?after=" + last), { cancel, limit: EVENTS_MS });
+          // An answer to a page that has just been hidden is asked for again later.
+          if (cancel.signal.aborted) continue;
+          if (!Number.isInteger(answer?.last)) return;
+          const events = Array.isArray(answer.events) ? answer.events : [];
+          if (answer.reset || last === undefined) await onReset();
+          else if (events.length) await onEvents(events);
+          last = answer.last;
+          delay = RETRY_MS;
+          if (!events.length) await pause(GAP_MS);
+        } catch (error) {
+          if (NO_ROUTE.includes(error.status) || error.reason === "expired") return;
+          // Given up because the page was hidden, not because of the server.
+          if (cancel.signal.aborted && error.reason === "stopped") continue;
+          await pause(delay);
+          delay = Math.min(delay * 2, MAX_RETRY_MS);
+        }
+      }
+    }
+
+    return { connect, graph, search, cancelSearch, note, watch, follow };
   }
 
   Brain.connection = { create };

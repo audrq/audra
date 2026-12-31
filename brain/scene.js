@@ -8,7 +8,7 @@
   const { TILE } = Brain.disc;
   const { ROOM, SMALL } = Brain.sprites;
 
-  const SIZE = { card: 5, decision: 4.2, lesson: 4.2, session: 3.2 };
+  const SIZE = { card: 5, decision: 4.2, lesson: 4.2, session: 3.2, memory: 3.8 };
   const ACCENT = "rgb(255,214,150)";
   // Best first. ratio and pixels cap the canvas; rough and sharp are the pixels of the disc while the camera moves and
   // while it rests; points is the share of single stars, and links the number of quiet lines, drawn while it moves.
@@ -37,22 +37,22 @@
     return links.map(link => [random(), link]).sort((a, b) => a[0] - b[0]).map(([, link]) => link);
   }
 
-  // state: { selected, hovered, active, focus, searching, typed, hits }.
+  // state: { selected, hovered, active, focus, searching, typed, hits, live, empty }.
   function create({ canvas, view, camera, model, state }) {
     const ctx = canvas.getContext("2d", { alpha: false });
     const [deep, back] = [0, 1].map(() => document.createElement("canvas"));
     const [deepCtx, backCtx] = [deep, back].map(layer => layer.getContext("2d", { alpha: false }));
     const [flare, bulge] = [Brain.sprites.flare(), Brain.sprites.bulge()];
-    // Painting every small star now means a sheet goes to the graphics card once, not after each new sprite.
-    for (const note of model.notes) Brain.sprites.small(note.cluster, note.type);
     const stars = createStars();
-    const links = shuffled(model.links);
-    // With very many notes smaller stars keep the arms readable.
-    const crowd = clamp(Math.pow(400 / Math.max(1, model.notes.length), 0.25), 0.62, 1);
     const spot = {};
-    const light = { dim: 1, art: 0 };
+    // With very many notes smaller stars keep the arms readable.
+    const crowdNow = () => clamp(Math.pow(400 / Math.max(1, model.notes.length), 0.25), 0.62, 1);
+    // turn: how far a newly painted disc has replaced the old one. arms: how much of the disc shows; little while empty.
+    const light = { art: 0, turn: 1, crowd: crowdNow(), dim: state.empty ? 0.55 : 1, arms: state.empty ? 0.3 : 1 };
+    let links = [];
     let level = LEVELS[0];
     let art = null;
+    let oldArt = null;
     let ratio = 1;
     let clock = 0;
     let placedAt = null;
@@ -79,12 +79,24 @@
     const shareOf = pixels => Math.min(ratio, Math.sqrt(pixels / (view.w * view.h)));
 
     // The painted disc arrives some time after the page has opened, and fades in.
+    // A later one replaces it smoothly.
     function setArt(painted) {
+      oldArt = art;
       art = painted;
+      light.turn = oldArt ? 0 : 1;
     }
 
-    function placeNotes() {
-      if (placedAt === camera.spin) return;
+    // Takes over the notes and links of the model after a change.
+    function refresh() {
+      // Painting every small star now means a sheet goes to the graphics card once, not after each new sprite.
+      for (const note of model.notes) Brain.sprites.small(note.cluster, note.type);
+      links = shuffled(model.links);
+    }
+    refresh();
+
+    // moved: the notes have new places on the disc.
+    function placeNotes(moved = false) {
+      if (placedAt === camera.spin && !moved) return;
       placedAt = camera.spin;
       const cos = Math.cos(camera.discAngle());
       const sin = Math.sin(camera.discAngle());
@@ -96,32 +108,44 @@
       }
     }
 
-    // Moves every brightness towards its goal. True while any of them is under way.
+    // Moves every brightness towards its goal, also with reduced motion, where it takes the place of movement.
+    // True while any of them is under way.
     function fade(dt) {
       let changed = false;
       const ease = (item, key, target, rate) => {
         const gap = target - item[key];
         if (!gap) return;
-        item[key] = view.calm || Math.abs(gap) < 0.004 ? target : item[key] + gap * (1 - Math.exp(-dt * rate));
+        item[key] = Math.abs(gap) < 0.004 ? target : item[key] + gap * (1 - Math.exp(-dt * rate));
         changed = true;
       };
-      ease(light, "dim", state.typed ? 0.36 : state.selected ? 0.6 : state.focus ? 0.68 : 1, 5);
+      const { live } = state;
+      const dim = state.typed ? 0.36 : state.selected ? 0.6 : state.focus || (live && !live.quiet) ? 0.68 : state.empty ? 0.55 : 1;
+      // The first notes wake the galaxy slowly.
+      ease(light, "dim", dim, light.arms < 1 ? 1.2 : 5);
+      ease(light, "arms", state.empty ? 0.3 : 1, 1.2);
       ease(light, "art", art ? 1 : 0, 3);
-      for (const note of model.notes) ease(note, "lit", note.goal, 8);
-      for (const cluster of model.clusters) {
-        ease(cluster, "lit", cluster.goal, 8);
-        ease(cluster, "glow", cluster.glowGoal, 8);
+      ease(light, "turn", 1, 2);
+      if (light.turn === 1) oldArt = null;
+      for (const cluster of model.clusters) ease(cluster, "glow", cluster.glowGoal, 8);
+      // Only the lights so far change the picture behind the notes.
+      if (changed) backPose = "";
+      ease(light, "crowd", crowdNow(), 2);
+      for (const cluster of model.clusters) ease(cluster, "lit", cluster.goal, 8);
+      for (const note of model.notes) {
+        ease(note, "lit", note.goal, 8);
+        const flaring = live?.notes.get(note) < live?.due;
+        ease(note, "flare", flaring ? 1 : 0, flaring ? 6 : 2.5);
       }
       return changed;
     }
 
-    // moving: the camera is under way or held. drifting: the disc turns. fading: the result of fade().
-    function draw({ moving, drifting, fading, animated, passed }) {
+    // moving: the camera is under way or held. drifting: the disc turns.
+    function draw({ moving, drifting, animated, passed }) {
       if (animated) clock += passed;
       camera.look();
       lens = camera.lens;
       drawDeep({ moving, drifting, passed });
-      drawBack(moving, fading);
+      drawBack(moving);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
@@ -139,12 +163,15 @@
 
     // ---------------------------------------------------------------- the disc
 
+    // The painted discs with their strength; two of them while a new one replaces the old.
+    const layers = () => [[oldArt, 1 - light.turn], [art, light.turn]].filter(([one]) => one).map(([one, share]) => [one, share * light.arms]);
+
     const poseKey = () => [...Object.values(lens), camera.spin].join();
 
     function drawDeep({ moving, drifting, passed }) {
       deepAge += passed;
       const share = shareOf(moving ? level.rough : level.sharp);
-      const pose = poseKey();
+      const pose = [poseKey(), light.turn, light.arms].join();
       if (pose === deepPose && share === deepShare) return;
       if (drifting && !moving && share === deepShare && deepAge < DEEP_S) return;
       deepPose = pose;
@@ -158,10 +185,10 @@
       c.fillStyle = "#040508";
       c.fillRect(0, 0, deep.width, deep.height);
       c.globalCompositeOperation = "lighter";
-      if (art) drawTiles(art.disc, 1);
+      for (const [{ disc }, strength] of layers()) drawTiles(disc, strength);
       drawBulge();
       c.globalCompositeOperation = "source-over";
-      if (art) drawTiles(art.coreDust, 0.9);
+      for (const [{ coreDust }, strength] of layers()) drawTiles(coreDust, 0.9 * strength);
     }
 
     // How something flat on the disc at `spot` lands on the screen: the transform of its two axes.
@@ -217,9 +244,9 @@
 
     // ---------------------------------------------------------------- single points of light
 
-    function drawBack(moving, fading) {
+    function drawBack(moving) {
       const pose = poseKey() + moving;
-      if (pose === backPose && !fading) return;
+      if (pose === backPose) return;
       backPose = pose;
       const { w, h } = view;
       const c = backCtx;
@@ -235,7 +262,7 @@
       for (const cluster of model.clusters) if (cluster.glow) drawArmGlow(cluster);
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       drawStars();
-      if (art) drawPoints(moving ? level.points : 1);
+      for (const [{ points }, strength] of layers()) drawPoints(points, strength, moving ? level.points : 1);
     }
 
     // Brightens a project's whole stretch of the arm in its own colour.
@@ -280,12 +307,12 @@
     // How strongly something at this depth shows; nearer is brighter.
     const nearness = depth => clamp(Math.pow(camera.dist / depth, 1.2), 0.35, 1.25);
 
-    function drawPoints(share) {
+    function drawPoints(points, layer, share) {
       const { w, h } = view;
       const cos = Math.cos(camera.discAngle());
       const sin = Math.sin(camera.discAngle());
-      for (const { cluster, color, at } of art.points) {
-        const strength = light.art * (light.dim + (1.2 - light.dim) * (cluster ? cluster.glow : 0));
+      for (const { cluster, color, at } of points) {
+        const strength = light.art * layer * (light.dim + (1.2 - light.dim) * (cluster ? cluster.glow : 0));
         backCtx.fillStyle = color;
         for (let i = 0; i < at.length * share; i += 1) {
           const [x, z, y, shine] = at[i];
@@ -316,7 +343,8 @@
       for (let i = 0; i < list.length; i += 64) {
         const path = new Path2D();
         for (const { from, to } of list.slice(i, i + 64)) {
-          if (!arcTop(from, to) || isOff(from, to)) continue;
+          // A line appears once both of its notes have arrived.
+          if (from.arriving || to.arriving || !arcTop(from, to) || isOff(from, to)) continue;
           path.moveTo(from.sx, from.sy);
           path.quadraticCurveTo(spot.sx, spot.sy, to.sx, to.sy);
         }
@@ -356,7 +384,7 @@
 
     function noteRadius(note) {
       // Up close there is room for the full size again.
-      const size = SIZE[note.type] * (view.compact ? 0.85 : 1) * (crowd + (1 - crowd) * ramp(1.2, 3, note.scale));
+      const size = SIZE[note.type] * (view.compact ? 0.85 : 1) * (light.crowd + (1 - light.crowd) * ramp(1.2, 3, note.scale));
       return clamp(size * Math.pow(note.scale, 0.6), size * 0.55, 13);
     }
 
@@ -374,11 +402,11 @@
         note.half = half;
         const group = half * 2 * ratio > 64 ? 0 : 1 + Brain.sprites.small(note.cluster, note.type).index;
         (groups[group] ??= []).push(note);
-        if (note === selected || (flares && note.hit)) marked.push(note);
+        if (note === selected || (flares && note.hit) || note.flare) marked.push(note);
       }
       let alpha = -1;
       const paint = (note, picture, ...from) => {
-        const next = Math.min(1, nearness(note.depth) * note.lit);
+        const next = Math.min(1, nearness(note.depth) * Math.max(note.lit, note.flare)) * note.here;
         if (next !== alpha) ctx.globalAlpha = alpha = next;
         const { half } = note;
         ctx.drawImage(picture, ...from, note.sx - half, note.sy - half, half * 2, half * 2);
@@ -390,17 +418,25 @@
       for (const note of groups[0] ?? []) paint(note, Brain.sprites.largeStar(note.cluster, note.type), 0, 0, 200, 200);
       for (const note of marked) {
         const beat = view.calm ? 1 : 1 + 0.12 * Math.sin(clock * 2.2 + note.local[0]);
-        const reach = (note === selected ? 46 : 22 + 26 * flares) * beat;
-        ctx.globalAlpha = note === selected ? 0.9 : 0.85 * note.lit;
-        ctx.drawImage(flare, note.sx - reach, note.sy - reach, reach * 2, reach * 2);
+        const shine = (reach, strength) => {
+          ctx.globalAlpha = strength;
+          ctx.drawImage(flare, note.sx - reach, note.sy - reach, reach * 2, reach * 2);
+        };
+        if (note === selected) shine(46 * beat, 0.9);
+        else if (flares && note.hit) shine((22 + 26 * flares) * beat, 0.85 * note.lit);
+        if (!note.flare) continue;
+        // Flares up a little beyond its size at first.
+        const burst = !view.calm && state.live?.notes.has(note) ? 1 + 0.6 * Math.sin(note.flare * Math.PI) : 1;
+        shine(note.flareSize * beat * burst, 0.9 * note.flare);
       }
     }
 
     // A telescope reticle: four short ticks around the note.
     function drawMarks() {
+      const [opened] = state.live?.kind === "show" ? state.live.notes.keys() : [];
       ctx.strokeStyle = ACCENT;
       ctx.lineWidth = 1.5;
-      for (const [note, strength] of [[state.active, 0.8], [state.hovered, 0.8], [state.selected, 1]]) {
+      for (const [note, strength] of [[state.active, 0.8], [state.hovered, 0.8], [state.selected, 1], [opened, opened?.flare]]) {
         if (!note || !note.visible) continue;
         const inner = noteRadius(note) * 1.9 + 5;
         ctx.globalAlpha = strength;
@@ -428,7 +464,7 @@
       return best;
     }
 
-    return { ctx, resize, setArt, placeNotes, fade, draw, noteAt, noteRadius };
+    return { ctx, resize, setArt, refresh, placeNotes, fade, draw, noteAt, noteRadius };
   }
 
   Brain.scene = { LEVELS, create };
