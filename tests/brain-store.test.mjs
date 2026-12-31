@@ -455,6 +455,8 @@ async function failingAt(number, forever, fn) {
   let calls = 0;
   for (const name of WRITES) {
     fs[name] = (...args) => {
+      // Node 18 opens files to read through this function too, and only writes should fail.
+      if (name === "openSync" && args[1] === "r") return real[name](...args);
       calls += 1;
       if (calls === number || (forever && calls > number)) {
         // A crash can leave half a file behind.
