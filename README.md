@@ -17,7 +17,7 @@ You need Claude Code, Codex, Antigravity or one of the [other apps](#cursor-grok
 Run these commands in Claude Code.
 
 ```text
-/plugin marketplace add audrq/audra
+/plugin marketplace add audrq/audra-skills
 /plugin install audra@audra
 /audra:setup
 ```
@@ -29,7 +29,7 @@ If the skill hasn't appeared yet, run `/reload-plugins` and try setup again.
 Run these commands in your terminal. Then start a new Codex session and ask it to run the Audra setup skill.
 
 ```sh
-codex plugin marketplace add audrq/audra
+codex plugin marketplace add audrq/audra-skills
 codex plugin add audra@audra
 ```
 
@@ -38,7 +38,7 @@ codex plugin add audra@audra
 Clone the repository and install that folder. Then start a new session and ask it to run the Audra setup skill.
 
 ```sh
-git clone https://github.com/audrq/audra
+git clone https://github.com/audrq/audra-skills audra
 agy plugin install ./audra
 ```
 
@@ -49,7 +49,7 @@ agy plugin install ./audra
 Clone the repository into the local plugin folder. It has to be a real folder, since a link to a folder elsewhere is skipped.
 
 ```sh
-git clone https://github.com/audrq/audra "$HOME/.cursor/plugins/local/audra"
+git clone https://github.com/audrq/audra-skills "$HOME/.cursor/plugins/local/audra"
 ```
 
 Then run "Developer: Reload Window" and check **Customize**. Start setup from `/`. Enterprise admins may block local plugins. The `grok` terminal app also reads Claude Code plugins, so it may pick up an Audra installed there.
@@ -59,7 +59,7 @@ Then run "Developer: Reload Window" and check **Customize**. Start setup from `/
 **Not tried yet.** Run these commands in your terminal, then ask Copilot to run the Audra setup skill.
 
 ```sh
-copilot plugin marketplace add audrq/audra
+copilot plugin marketplace add audrq/audra-skills
 copilot plugin install audra@audra
 ```
 
@@ -68,7 +68,7 @@ copilot plugin install audra@audra
 **Not tried yet.** Clone the whole repository.
 
 ```sh
-git clone https://github.com/audrq/audra "$HOME/audra"
+git clone https://github.com/audrq/audra-skills "$HOME/audra"
 ```
 
 Add its skill folder to the `skills` array in `opencode.json`, then ask for the Audra setup skill. Keep the `~`, since relative paths there start from the working directory.

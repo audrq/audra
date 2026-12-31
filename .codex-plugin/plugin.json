@@ -6,8 +6,8 @@
     "name": "Furky",
     "url": "https://github.com/audrq"
   },
-  "homepage": "https://github.com/audrq/audra",
-  "repository": "https://github.com/audrq/audra",
+  "homepage": "https://github.com/audrq/audra-skills",
+  "repository": "https://github.com/audrq/audra-skills",
   "license": "MIT",
   "skills": "./skills/",
   "hooks": {}

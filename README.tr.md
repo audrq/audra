@@ -17,7 +17,7 @@ Claude Code, Codex, Antigravity veya aşağıdaki [diğer uygulamalardan](#curso
 Claude Code'da sırayla şu komutları çalıştırın.
 
 ```text
-/plugin marketplace add audrq/audra
+/plugin marketplace add audrq/audra-skills
 /plugin install audra@audra
 /audra:setup
 ```
@@ -29,7 +29,7 @@ Kurulum komutu henüz görünmüyorsa `/reload-plugins` yazıp tekrar deneyin.
 Terminalde şu komutları çalıştırın. Ardından yeni bir Codex oturumu açıp Audra'nın setup becerisini çalıştırmasını isteyin.
 
 ```sh
-codex plugin marketplace add audrq/audra
+codex plugin marketplace add audrq/audra-skills
 codex plugin add audra@audra
 ```
 
@@ -38,7 +38,7 @@ codex plugin add audra@audra
 Depoyu klonlayıp oluşan klasörü kurun. Ardından yeni bir oturum açıp Audra'nın setup becerisini çalıştırmasını isteyin.
 
 ```sh
-git clone https://github.com/audrq/audra
+git clone https://github.com/audrq/audra-skills audra
 agy plugin install ./audra
 ```
 
@@ -49,7 +49,7 @@ agy plugin install ./audra
 Depoyu yerel eklenti klasörüne klonlayın. Gerçek bir klasör olmalı; başka yerdeki bir klasöre verilen bağlantı atlanır.
 
 ```sh
-git clone https://github.com/audrq/audra "$HOME/.cursor/plugins/local/audra"
+git clone https://github.com/audrq/audra-skills "$HOME/.cursor/plugins/local/audra"
 ```
 
 Ardından "Developer: Reload Window" komutunu çalıştırın ve **Customize** bölümüne bakın. Kurulum becerisini `/` menüsünden başlatın. Kurumsal hesaplarda yöneticiler yerel eklentileri engellemiş olabilir. Terminal uygulaması `grok`, Claude Code eklentilerini de okur; orada kurulu bir Audra'yı görebilir.
@@ -59,7 +59,7 @@ Ardından "Developer: Reload Window" komutunu çalıştırın ve **Customize** b
 **Henüz denenmedi.** Terminalde şu komutları çalıştırın, ardından Copilot'tan Audra'nın setup becerisini çalıştırmasını isteyin.
 
 ```sh
-copilot plugin marketplace add audrq/audra
+copilot plugin marketplace add audrq/audra-skills
 copilot plugin install audra@audra
 ```
 
@@ -68,7 +68,7 @@ copilot plugin install audra@audra
 **Henüz denenmedi.** Deponun tamamını klonlayın.
 
 ```sh
-git clone https://github.com/audrq/audra "$HOME/audra"
+git clone https://github.com/audrq/audra-skills "$HOME/audra"
 ```
 
 Beceri klasörünü `opencode.json` içindeki `skills` dizisine ekleyin, sonra Audra'nın setup becerisini isteyin. `~` işaretini koruyun; buradaki göreli yollar çalışma dizininden başlar.
