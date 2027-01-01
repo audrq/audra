@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { cardPath, findProject } from "../scripts/project-card.mjs";
-import { AUTOMATED_PROMPT, runHook } from "./lib/run.mjs";
+import { AUTOMATED_PROMPT, runHook, turkish } from "./lib/run.mjs";
 
 const stateDir = process.env.AUDRA_STATE || path.join(os.tmpdir(), "audra");
 const hash = value => createHash("sha256").update(value).digest("hex").slice(0, 24);
@@ -16,9 +16,6 @@ const notes = {
 };
 const instruction = "This Git project has no project card. Before other work in this project, create it with the " +
   "audra:introduce skill, without asking first; it only reads the project. Skip this if the user has said not to.";
-
-const turkish = prompt =>
-  Intl.DateTimeFormat().resolvedOptions().locale.startsWith("tr") || /[ğĞşŞı]/.test(prompt);
 
 function cleanup() {
   const cutoff = Date.now() - 14 * 86_400_000;

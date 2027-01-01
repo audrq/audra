@@ -184,13 +184,16 @@
       kind: "grow", project: after.projects.at(-1).name, total: after.notes.length,
       added: after.notes.filter(note => !before.notes.includes(note)).map(note => note.id),
     });
+    // Long enough to watch every note arrive and to read the line that says so.
+    const watched = event => Math.round(Brain.growth.lasts(event.added.length) * 1000) + 4000;
+    const [first, second] = [grow(empty, one), grow(one, two)];
     const found = two.notes.filter(note => note.project && note.tags[0] === "test").map(note => note.id);
     return {
       start: empty,
       steps: [
-        { wait: 5000, graph: one, event: grow(empty, one) },
-        { wait: 9000, graph: two, event: grow(one, two) },
-        { wait: 9000, event: { kind: "search", query: "test", results: found.slice(0, 20), total: found.length } },
+        { wait: 5000, graph: one, event: first },
+        { wait: watched(first), graph: two, event: second },
+        { wait: watched(second), event: { kind: "search", query: "test", results: found.slice(0, 20), total: found.length } },
         { wait: 11000, event: { kind: "show", id: found[0] } },
       ],
     };

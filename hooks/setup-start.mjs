@@ -6,7 +6,7 @@ import { writeAtomic } from "../scripts/project-card.mjs";
 import { SETUP_STATE } from "../scripts/setup.mjs";
 import { dataDir } from "./lib/config.mjs";
 import { projectHoldsData } from "./lib/project-data.mjs";
-import { AUTOMATED_PROMPT, runHook } from "./lib/run.mjs";
+import { AUTOMATED_PROMPT, runHook, turkish } from "./lib/run.mjs";
 
 const MAX_SESSIONS = 3;
 const notes = {
@@ -17,9 +17,6 @@ const instruction = "Audra is installed but not set up yet. Start the audra:setu
   "without waiting for a command. If the user's message asks for something else, first say that setup takes about " +
   "two minutes and ask whether to set it up now or later. On later, follow the skill's \"Not now\" steps and do " +
   "what they asked.";
-
-const turkish = prompt =>
-  Intl.DateTimeFormat().resolvedOptions().locale.startsWith("tr") || /[ğĞşŞı]/.test(prompt);
 
 function load(file) {
   try {

@@ -6,6 +6,8 @@
   const { WHITE, byId, clamp, cut, mix, rgba } = Brain.base;
 
   const SEARCH_MS = 900;
+  // The title of a note that has just arrived stays this long, in seconds: shorter when the next ones follow quickly.
+  const TITLE_S = { least: 1.1, most: 2.6, gaps: 2.4 };
   const HOLD_MS = 6500;
   const NOTHING_MS = 2600;
   // Later than the fade of the line in galaxy.css.
@@ -45,7 +47,7 @@
     return null;
   }
 
-  // app: { t, model, state, view, camera, names, scene, finder, area, relight, wake, coverNames, reload, grow }.
+  // app: { t, model, state, view, camera, names, scene, finder, area, relight, wake, coverNames, reload, grow, isGrowing, hurry }.
   function create(app) {
     const { t, model, state, view, camera, names, scene } = app;
     const line = byId("live");
@@ -54,8 +56,11 @@
     let clearing = 0;
     let speaking = false;
     let touchedAt = -Infinity;
-    // The titles on show and those still fading out: { note, text, wanted, light, side, w }.
+    // The titles on show and those still fading out: { note, text, wanted, light, side, w, left }. `left` is how long the
+    // title of a new note still stays; other titles stay until the event ends.
     let labels = [];
+    // The project and the number of notes that are being added, or null.
+    let growing = null;
 
     function say(text) {
       clearTimeout(clearing);
@@ -87,19 +92,21 @@
 
     const dropLabels = () => labels.forEach(label => { label.wanted = false; });
 
+    const mostLabels = () => (view.compact ? LABELS.compact : LABELS.wide);
+    function addLabel(note, left = null) {
+      const old = labels.find(label => label.note === note);
+      if (old) Object.assign(old, { wanted: true, left });
+      else labels.push({ note, text: cut(note.title, view.compact ? 24 : 38), wanted: true, light: 0, side: 0, w: 0, left });
+    }
+
     // `notes` flare in their order, best first.
     function light(kind, notes, size) {
       const quiet = engaged();
       state.live = { kind, notes: new Map(notes.map((note, i) => [note, i])), age: 0, due: view.calm ? Infinity : 0, quiet };
       notes.forEach((note, i) => { note.flareSize = Math.max(26, size - i * 2); });
+      app.hurry(notes);
       dropLabels();
-      if (!quiet) {
-        for (const note of notes.slice(0, view.compact ? LABELS.compact : LABELS.wide)) {
-          const old = labels.find(label => label.note === note);
-          if (old) old.wanted = true;
-          else labels.push({ note, text: cut(note.title, view.compact ? 24 : 38), wanted: true, light: 0, side: 0, w: 0 });
-        }
-      }
+      if (!quiet) for (const note of notes.slice(0, mostLabels())) addLabel(note);
       if (quiet) camera.stay();
       app.relight();
     }
@@ -113,7 +120,9 @@
       state.live = null;
       dropLabels();
       camera.leave();
-      hush();
+      // The notes went on arriving behind the event.
+      if (growing) sayGrowing();
+      else hush();
       app.relight();
     }
     function after(ms, run) {
@@ -144,6 +153,15 @@
       after(HOLD_MS, end);
     }
 
+    const nameOf = project => (project ? cut(String(project), 40) : "");
+    const sayGrowing = () => say(t.live.growing(nameOf(growing.project), growing.count));
+
+    // Takes note of what is being added. More may come while earlier notes are still on their way.
+    function addGrowth(project, count) {
+      if (!count || !app.isGrowing()) return;
+      growing = growing ? { project: growing.project === project ? project : null, count: growing.count + count } : { project, count };
+    }
+
     function showGrowth(project, count) {
       if (!count) return;
       // The arrival of the notes is the show; an earlier search steps back for it.
@@ -151,21 +169,42 @@
       dropLabels();
       camera.leave();
       app.relight();
-      say(t.live.grown(project ? cut(String(project), 40) : "", count));
+      clearTimeout(timer);
+      if (growing) return sayGrowing();
+      say(t.live.grown(nameOf(project), count));
       after(HOLD_MS, end);
+    }
+
+    // A new note has arrived.
+    function landed(note, gap) {
+      if (state.live || engaged() || labels.filter(label => label.wanted).length >= mostLabels()) return;
+      addLabel(note, clamp(gap * TITLE_S.gaps, TITLE_S.least, TITLE_S.most));
+    }
+    // All of them have.
+    function settled() {
+      if (!growing) return;
+      const { project, count } = growing;
+      growing = null;
+      // An event on show keeps the line.
+      if (!state.live) showGrowth(project, count);
     }
 
     // Takes a batch of events. Rejects when the new notes can't be loaded, so the caller can try the batch again.
     async function take(events) {
       const { grown, latest } = digest(events);
-      const added = grown ? Math.max(grown.added, app.grow(await app.reload())) : 0;
+      const fresh = grown ? app.grow(await app.reload()) : 0;
+      // The page may have loaded these notes before it heard of them.
+      const added = fresh || grown?.added;
+      if (grown) addGrowth(grown.project, fresh);
       if (latest?.kind === "search") showSearch(latest);
       else if (latest?.kind === "show") showNote(latest);
       else if (grown) showGrowth(grown.project, added);
     }
     // The page has missed something, so it only makes sure that it has every note.
     async function reset() {
-      app.grow(await app.reload());
+      const added = app.grow(await app.reload());
+      addGrowth(null, added);
+      showGrowth(null, added);
     }
 
     // True while the next star is about to flare.
@@ -191,10 +230,12 @@
         label.w ||= ctx.measureText(label.text).width;
         const star = { x: note.sx, y: note.sy, gap: scene.noteRadius(note) * 1.9 + 14 };
         const found = note.visible && placeLabel(star, { w: label.w, h: size + 7 }, area, taken, label.side);
-        const goal = label.wanted && found && note.flare > 0.4 ? 1 : 0;
+        const isNew = label.left !== null;
+        if (isNew && (label.left -= passed) <= 0) label.wanted = false;
+        const goal = label.wanted && found && (isNew || note.flare > 0.4) ? 1 : 0;
         const before = label.light;
-        label.light = clamp(before + (goal ? passed : -passed) * 3, 0, 1);
-        busy ||= label.light !== before;
+        label.light = clamp(before + (goal ? passed : -passed) * (isNew ? 1.5 : 3), 0, 1);
+        busy ||= label.light !== before || (isNew && label.wanted);
         // Without a place there is nothing to draw at, and the title fades in again later.
         if (!found) label.light = 0;
         if (!label.light) continue;
@@ -213,7 +254,7 @@
     }
 
     return {
-      take, reset, touch, step, draw,
+      take, reset, touch, step, draw, landed, settled,
       get speaking() {
         return speaking;
       },

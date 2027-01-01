@@ -499,26 +499,140 @@ test("new notes come from outside, the others leave without a jump, and all land
     const standing = new Map([...model.clusters, ...model.notes].map(item => [item, item.local]));
     Object.assign(model, Brain.model.build(graph([12, 20], 3), t, model));
     const targets = new Map([...model.clusters, ...model.notes].map(item => [item, plain(item.local)]));
-    return { model, standing, targets, growth: Brain.growth.create(model, standing, calm) };
+    const landed = [];
+    return { model, standing, targets, landed, growth: Brain.growth.create(model, standing, { calm }, note => landed.push(note)) };
   };
-  const { model, standing, targets, growth } = grow(false);
+  const arriving = note => Boolean(note.move?.arriving);
+  const { model, standing, targets, growth, landed } = grow(false);
   for (const note of model.notes) {
-    if (!standing.has(note)) assert.ok(Math.hypot(note.local[0], note.local[1]) > R * 1.5 && note.here === 0 && note.arriving);
+    if (!standing.has(note)) assert.ok(note.here === 0 && arriving(note) && note.linked === 0);
     else standing.get(note).forEach((value, i) => assert.ok(Math.abs(value - note.local[i]) < 1e-6));
   }
   const before = new Map(model.notes.map(note => [note, note.local]));
   growth.step(0.016);
   for (const note of standing.keys()) if (before.has(note)) assert.ok(Math.hypot(note.local[0] - before.get(note)[0], note.local[1] - before.get(note)[1]) < 5);
   let steps = 0;
-  while (growth.step(0.05)) assert.ok((steps += 1) < 200 && growth.share < 1);
-  assert.equal(growth.share, 1);
+  const seen = new Set();
+  const places = new Map();
+  for (; !growth.finished; growth.step(0.05)) {
+    assert.ok((steps += 1) < 800);
+    assert.equal(growth.left, 23 - landed.length);
+    const flying = model.notes.filter(note => arriving(note) && note.here > 0 && note.here < 1);
+    assert.ok(flying.length <= 4, "no crowd in the air");
+    for (const note of model.notes) {
+      if (arriving(note) && note.here && !seen.has(note)) {
+        seen.add(note);
+        assert.ok(Math.hypot(note.local[0], note.local[1]) > R * 1.4, "it comes from outside");
+      }
+      const last = places.get(note);
+      if (last && note.here > 0.2) assert.ok(Math.hypot(note.local[0] - last[0], note.local[1] - last[1]) < 150, "no jump");
+      places.set(note, note.local);
+    }
+  }
+  assert.equal(new Set(landed).size, 23);
   for (const [item, local] of targets) assert.deepEqual(plain(item.local), local);
-  assert.ok(model.notes.every(note => note.here === 1 && !note.arriving));
+  assert.ok(model.notes.every(note => note.here === 1 && note.linked === 1 && !note.move));
 
   const calm = grow(true);
   for (const [item, local] of calm.targets) assert.deepEqual(plain(item.local), local, "nothing moves with reduced motion");
-  while (calm.growth.step(0.05));
-  assert.ok(calm.model.notes.every(note => note.here === 1 && !note.arriving));
+  while (!calm.growth.finished) {
+    calm.growth.step(0.05);
+    for (const [item, local] of calm.targets) assert.deepEqual(plain(item.local), local);
+  }
+  assert.ok(calm.model.notes.every(note => note.here === 1 && !note.move));
+});
+
+// A brain that grows from some notes to others, with a clock of its own.
+function growing(before, after, view = { calm: false }) {
+  const model = Brain.model.build(before, t);
+  const landed = [];
+  const run = { model, landed, view, time: 0 };
+  run.grow = data => {
+    const standing = new Map([...model.clusters, ...model.notes].map(item => [item, item.local]));
+    Object.assign(model, Brain.model.build(data, t, model));
+    run.growth = Brain.growth.create(model, standing, view, note => landed.push({ note, time: run.time }));
+  };
+  run.step = (seconds, paused) => {
+    for (let i = 0; i < seconds * 20; i += 1) {
+      run.time += 0.05;
+      run.growth.step(0.05, paused);
+    }
+  };
+  run.grow(after);
+  return run;
+}
+
+test("a project's card comes first, then its sections, decisions and the rest, and loose notes last", () => {
+  const data = { projects: [{ id: "p", name: "P" }], notes: [], links: [] };
+  const add = (id, type, project = "p") => data.notes.push({ id, type, project, title: id, date: null });
+  for (const [id, type, project] of [["loose", "lesson", null], ["lesson", "lesson"], ["document", "document"], ["card 1", "card"],
+    ["decision 1", "decision"], ["card 2", "card"], ["memory", "memory"], ["decision 2", "decision"]]) add(id, type, project);
+  const run = growing({}, data);
+  run.step(30);
+  assert.deepEqual(run.landed.map(({ note }) => note.id),
+    ["card 1", "card 2", "decision 1", "decision 2", "document", "memory", "lesson", "loose"]);
+  run.landed.slice(1).forEach(({ time }, i) => assert.ok(Math.abs(time - run.landed[i].time - 1.1) < 0.11, "about one a second"));
+});
+
+test("many notes still come one after another, in little more than a minute", () => {
+  for (const count of [60, 300, 2000]) {
+    const run = growing({}, graph([count]));
+    run.step(35);
+    assert.ok(run.landed.length > count * 0.35 && run.landed.length < count * 0.6, "evenly spread");
+    while (!run.growth.finished) run.step(0.5);
+    assert.ok(run.time >= 60 && run.time <= 75, count + " notes took " + run.time);
+    assert.equal(run.landed.length, count);
+    assert.ok(Math.abs(Brain.growth.lasts(count) - run.time) < 1.5);
+  }
+});
+
+test("more notes in the middle of it join the queue, and what is in the air flies on", () => {
+  const run = growing({}, graph([10]));
+  run.step(5);
+  const flying = run.model.notes.filter(note => note.move && note.here > 0 && !note.move.landed);
+  assert.ok(flying.length);
+  const before = new Map(run.model.notes.map(note => [note, [note.local, note.here]]));
+  const first = run.landed.map(({ note }) => note.id);
+  run.grow(graph([10, 5]));
+  run.growth.step(0.001);
+  for (const note of flying) {
+    const [local, here] = before.get(note);
+    assert.ok(Math.hypot(note.local[0] - local[0], note.local[1] - local[1]) < 5 && note.here >= here);
+  }
+  assert.equal(run.growth.left, 15 - first.length);
+  while (!run.growth.finished) run.step(0.5);
+  const order = run.landed.map(({ note }) => note.id);
+  assert.equal(new Set(order).size, 15);
+  assert.equal(order.length, 15, "no note arrives twice");
+  assert.ok(order.slice(0, 10).every(id => Number(id.slice(1)) < 10), "the earlier ones come first");
+  assert.ok(run.model.notes.every(note => note.here === 1 && note.linked === 1 && !note.move && note.shine === 0));
+});
+
+test("a pause holds the notes where they are, except those somebody asks for", () => {
+  const run = growing({}, graph([10]));
+  run.step(4);
+  const places = plain(run.model.notes.map(note => note.local));
+  const { left } = run.growth;
+  assert.equal(run.growth.step(1, true), false, "nothing to draw");
+  assert.deepEqual(plain(run.model.notes.map(note => note.local)), places);
+  const last = run.model.notes.find(note => note.move?.age < -3);
+  run.growth.hurry([last]);
+  run.step(4, true);
+  assert.equal(last.here, 1);
+  assert.equal(last.move, null);
+  assert.equal(run.growth.left, left - 1);
+  while (!run.growth.finished) run.step(0.5);
+  assert.equal(run.landed.length, 10);
+});
+
+test("reduced motion that is turned on halfway ends every flight", () => {
+  const run = growing({}, graph([10]));
+  run.step(4);
+  run.view.calm = true;
+  run.step(0.05);
+  for (const note of run.model.notes) if (note.move) assert.deepEqual(plain(note.local), plain(note.move.end));
+  while (!run.growth.finished) run.step(0.5);
+  assert.ok(run.model.notes.every(note => note.here === 1));
 });
 
 test("a batch of events comes down to the growth and the latest event", () => {
@@ -1070,21 +1184,62 @@ test("the first project fills the empty brain, later notes join it, and the page
     server.graph = graph([24]);
     server.graph.notes[0].type = "memory";
     await server.send({ kind: "grow", project: "<i>Audra</i>", added: server.graph.notes.map(note => note.id), total: 24 });
-    assert.equal(page.said.at(-1), t.live.grown("<i>Audra</i>", 24));
+    assert.equal(page.said.at(-1), t.live.growing("<i>Audra</i>", 24));
     assert.equal(page.$("finder").hidden, false);
-    await page.until(() => page.$("notice").hidden && page.$("count").textContent === t.inScope(24) && model.notes.every(note => !note.arriving));
+    await page.until(() => page.$("notice").hidden && page.$("count").textContent === t.inScope(24) && model.notes.every(note => !note.move));
+    assert.equal(page.said.at(-1), t.live.grown("<i>Audra</i>", 24));
     assert.ok([...page.$("legend").children].some(item => item.textContent === t.types.memory));
     assert.equal(page.$("names").children.length, 1);
 
     const [first] = model.notes;
     server.graph = graph([24, 10]);
     await server.send({ kind: "grow", project: null, added: ["n24"], total: 34 });
-    assert.equal(page.said.at(-1), t.live.grown("", 10));
-    await page.until(() => page.$("count").textContent === t.inScope(34) && model.notes.every(note => !note.arriving));
+    assert.equal(page.said.at(-1), t.live.growing("", 10));
+    await page.until(() => page.$("count").textContent === t.inScope(34) && model.notes.every(note => !note.move));
     assert.equal(model.notes[0], first);
     assert.equal(camera.atHome, true);
     if (calm) await page.rest();
   }
+});
+
+test("the count goes up one by one, and a search in between shows its notes at once", async () => {
+  const { page, server } = await livePage(graph([5]));
+  const { model, state } = page.app();
+  server.graph = graph([5, 20]);
+  await server.send({ kind: "grow", project: "New", added: server.graph.notes.slice(5).map(note => note.id), total: 25 });
+  const counts = [];
+  const note = () => {
+    const now = parseInt(page.$("count").textContent, 10);
+    if (now !== counts.at(-1)) counts.push(now);
+    return now;
+  };
+  await page.until(() => note() >= 9);
+  assert.deepEqual(counts, [5, 6, 7, 8, 9]);
+  const waiting = model.notes.filter(({ move }) => move?.age < -5).at(-1);
+  await server.send({ kind: "search", query: "x", results: [waiting.id], total: 1 });
+  await page.until(() => page.said.at(-1) === t.live.found(1));
+  await page.run(130);
+  assert.equal(waiting.here, 1);
+  assert.ok(model.notes.some(({ move }) => move?.age < 0), "the others still take their turn");
+  await server.send({ kind: "search", query: "y", results: [], total: 0 });
+  await page.until(() => !state.live);
+  assert.equal(page.said.at(-1), t.live.growing("New", 20), "the line goes back to the growth");
+  await page.until(() => note() === 25 && model.notes.every(({ move }) => !move));
+  assert.equal(page.said.at(-1), t.live.grown("New", 20));
+});
+
+test("a paused page asks for no frames while notes wait, and goes on afterwards", async () => {
+  const { page, server } = await livePage(graph([5]));
+  const { model } = page.app();
+  server.graph = graph([15]);
+  await server.send({ kind: "grow", project: "P", added: ["n5"], total: 15 });
+  await page.run(200);
+  page.$("motion").dispatchEvent(new Event("click"));
+  await page.rest();
+  assert.ok(model.notes.some(({ move }) => move));
+  page.$("motion").dispatchEvent(new Event("click"));
+  await page.until(() => model.notes.every(({ move }) => !move));
+  assert.equal(page.$("count").textContent, t.inScope(15));
 });
 
 test("after a reset the page loads the notes again, and a deleted brain is empty again", async () => {
@@ -1101,13 +1256,11 @@ test("after a reset the page loads the notes again, and a deleted brain is empty
 });
 
 test("the demonstration plays from an empty brain to an opened note", async () => {
-  const page = openPage({ language: "tr", url: "file:///brain/index.html#demo", patience: 12000 });
+  const page = openPage({ language: "tr", url: "file:///brain/index.html#demo", patience: 90000 });
   const { live, notices } = Brain.strings.STRINGS.tr;
   await page.until(() => page.app());
   assert.equal(page.$("notice-title").textContent, notices.empty[0]);
   await page.until(() => page.said.some(text => text.startsWith("Claude açtı: ")));
-  const [first, second] = page.said;
-  assert.match(first, /^Sera İzleme eklendi: \d+ not$/);
-  assert.match(second, /^Nöbet Çizelgesi eklendi: \d+ not$/);
+  assert.match(page.said[0], /^Sera İzleme ekleniyor: \d+ not$/);
   assert.ok(page.said.includes(live.searching("test")));
 });

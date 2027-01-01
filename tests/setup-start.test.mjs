@@ -64,7 +64,7 @@ test("not now is remembered until setup is saved", t => {
   const input = path.join(dir, "answers.json");
   fs.writeFileSync(input, JSON.stringify({ mode: "single" }));
   script("save", "--host", "claude", "--input", input);
-  assert.deepEqual(fs.readdirSync(home).sort(), ["config.json", "lessons"]);
+  assert.deepEqual(fs.readdirSync(home).sort(), ["config.json", "lessons", "seen-version.json"]);
 });
 
 test("leaves the setup command and the answers after it alone", t => {

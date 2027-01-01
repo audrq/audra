@@ -65,6 +65,7 @@
         returnHome = camera.atHome;
       }
       state.selected = note;
+      app.hurry([note]);
       fill(note);
       panel.hidden = false;
       panel.scrollTop = 0;

@@ -133,7 +133,7 @@ The brain is a local memory you can see and search. It turns your project cards,
 
 **Turn it on.** The brain is off until you say yes in `/audra:setup` (in other apps, ask for the Audra setup skill). Setup also lets you add extra folders of Markdown notes, each with a type (`lesson` or `card`) and optionally a project. To turn it off, run setup again. The index then stays on disk until you run `delete`, and `stop` ends a server that is still running.
 
-**Watch it grow.** With `grow` on, the brain starts empty. In Claude Code, your first message in a Git project adds that project's cards, lessons and decisions in the background, once per project. Notes that belong to no project come with the first one. In other apps, `join --cwd <folder>` does the same. While the page is open, searches, opened notes and new notes light up live. If the app has a built-in browser pane, the agent opens the page there with `live`. Otherwise nothing opens unless you ask.
+**Watch it grow.** With `grow` on, the brain starts empty. In Claude Code, your first message in a Git project adds that project's cards, lessons and decisions in the background, once per project. Notes that belong to no project come with the first one. In other apps, `join --cwd <folder>` does the same. While the page is open, searches and opened notes light up live, and new notes arrive one by one. A new project card shows up there as soon as it is saved. If the app has a built-in browser pane, the agent opens the page there with `live`. Otherwise nothing opens unless you ask.
 
 **Open it.** Run `/audra:brain` in Claude Code, or ask for the Audra brain skill by name in other apps. It builds the index, starts a small local server and opens the page in your browser. From a terminal, run `node scripts/brain.mjs serve` in the plugin folder. If no page appears, run it with `--no-open` and open the address it prints. That address works once and only for a short time. The commands are `serve`, `live`, `search`, `show`, `join`, `build`, `status`, `stop` and `delete`. Run `node scripts/brain.mjs --help` to see them.
 
@@ -171,7 +171,7 @@ The brain is a local memory you can see and search. It turns your project cards,
 
 ## Data and privacy
 
-Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both. The hooks ignore a relative `AUDRA_HOME`, and setup and the brain don't start by themselves if it lies inside the open project, unless it's also inside your Claude folder. Until setup is done, `setup-state.json` holds whether you chose "not now" and hashes of the sessions where setup was offered.
+Audra keeps `config.json`, `workers-*.md`, `lessons/*.md`, `projects/*.md` and, when the brain is on, its index in `brain/` in `~/.claude/audra/`, whichever app you use. With `CLAUDE_CONFIG_DIR` set, it uses the `audra/` folder there. `AUDRA_HOME` overrides both. The hooks ignore a relative `AUDRA_HOME`, and setup and the brain don't start by themselves if it lies inside the open project, unless it's also inside your Claude folder. Until setup is done, `setup-state.json` holds whether you chose "not now" and hashes of the sessions where setup was offered. `seen-version.json` holds the last version whose news you have seen.
 
 Reminders and the quota check use the `audra/` folder in the system temp directory unless you set `AUDRA_STATE`. The lessons reminder stores timestamps and hashes of commands or failures. The title reminder stores prompt counts and hashes of session and rename IDs. The card reminder stores a prompt count under a hash of the session and project IDs. Neither saves prompt text. The quota check stores only a timestamp per hashed session ID, and `scripts/quota.mjs` drops account details and session content from its output.
 
@@ -185,6 +185,8 @@ For Claude Code, run the appropriate [command](https://code.claude.com/docs/en/p
 claude plugin update audra@audra
 claude plugin uninstall audra@audra
 ```
+
+**Automatic updates in Claude Code.** They are off by default for marketplaces that aren't Anthropic's. To turn them on, type `/plugin`, go to the **Marketplaces** tab, select `audra` and turn on auto-update. Claude Code then downloads new versions after a session starts. They load the next time you start Claude Code, or right away with `/reload-plugins`. After an update, your first message shows one line about what is new.
 
 If you installed an earlier version in Codex or Antigravity, update it. Version 0.5 didn't work properly there. Your settings, cards and lessons stay.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+- You can now watch the brain grow. New notes arrive one by one, about one a second, glide to their place and show their title. The counter goes up with each of them. A project's card comes first. With many notes they follow each other faster, so it never takes much longer than a minute.
+- A new project card, or a new note on it, appears in an open brain page right away. Before, a project that joined before its card was written stayed without the card until the next search, and the page didn't show it arrive.
+- `join` also picks up new notes of a project that is already in the brain. Any command that finds new notes now shows them in an open page.
+- `/audra:introduce` opens the brain's page first, if the brain is on and the app has its own browser pane, so you can watch.
+- After an update, your first message in Claude Code shows one line about what is new, once. It needs no network.
+- The README and setup now explain how to turn on automatic updates in Claude Code.
+- Upgrading? Your settings still work.
+
 ## 0.12.1
 
 - Fixed: the brain now also reads the documents named by cards in an extra folder of the type `card`. Before, only cards in the Audra data directory counted. The same limits apply, and a card whose project isn't clear reads nothing.

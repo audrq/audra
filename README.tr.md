@@ -133,7 +133,7 @@ Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır
 
 **Açmak için.** Beyin, `/audra:setup` içinde evet diyene kadar kapalıdır (diğer uygulamalarda Audra kurulum becerisini isteyin). Kurulumda ek Markdown klasörleri de ekleyebilirsiniz. Her klasör için bir tür (`lesson` veya `card`) ve istenirse bir proje belirtilir. Kapatmak için kurulumu yeniden çalıştırın. Dizin, `delete` komutunu çalıştırana kadar diskte kalır; hâlâ çalışan bir sunucuyu `stop` kapatır.
 
-**Büyümesini izleyin.** `grow` açıksa beyin boş başlar. Claude Code'da bir Git projesindeki ilk mesajınız, o projenin kartını, derslerini ve kararlarını arka planda ekler. Bu, her projede bir kez olur. Hiçbir projeye ait olmayan notlar ilk projeyle birlikte gelir. Diğer uygulamalarda aynı işi `join --cwd <klasör>` yapar. Sayfa açıkken aramalar, açılan notlar ve yeni eklenen notlar canlı olarak parlar. Uygulamanın yerleşik tarayıcı paneli varsa ajan sayfayı `live` komutuyla orada açar. Yoksa siz istemeden hiçbir şey açılmaz.
+**Büyümesini izleyin.** `grow` açıksa beyin boş başlar. Claude Code'da bir Git projesindeki ilk mesajınız, o projenin kartını, derslerini ve kararlarını arka planda ekler. Bu, her projede bir kez olur. Hiçbir projeye ait olmayan notlar ilk projeyle birlikte gelir. Diğer uygulamalarda aynı işi `join --cwd <klasör>` yapar. Sayfa açıkken aramalar ve açılan notlar canlı olarak parlar, yeni notlar tek tek gelir. Yeni proje kartı kaydedilir edilmez orada görünür. Uygulamanın yerleşik tarayıcı paneli varsa ajan sayfayı `live` komutuyla orada açar. Yoksa siz istemeden hiçbir şey açılmaz.
 
 **Görmek için.** Claude Code'da `/audra:brain` yazın; diğer uygulamalarda Audra beyin becerisini adıyla isteyin. Dizin hazırlanır, küçük bir yerel sunucu başlar ve sayfa tarayıcınızda açılır. Terminalden eklenti klasöründe `node scripts/brain.mjs serve` çalıştırabilirsiniz. Sayfa açılmazsa komutu `--no-open` ile çalıştırın ve yazdırdığı adresi kendiniz açın. Bu adres yalnızca bir kez ve kısa bir süre geçerlidir. Komutlar `serve`, `live`, `search`, `show`, `join`, `build`, `status`, `stop` ve `delete`. Hepsini görmek için `node scripts/brain.mjs --help` çalıştırın.
 
@@ -171,7 +171,7 @@ Beyin, görebileceğiniz ve içinde arama yapabileceğiniz yerel bir hafızadır
 
 ## Veriler ve gizlilik
 
-Ayarlar (`config.json`), çalışan tabloları (`workers-*.md`), dersler (`lessons/*.md`), kartlar (`projects/*.md`) ve beyin açıksa dizini (`brain/`) hangi uygulamayı kullanırsanız kullanın varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz. Kancalar göreli bir `AUDRA_HOME` değerini yok sayar. Bu klasör açık projenin içindeyse (ve Claude klasörünüzün içinde değilse) kurulum ve beyin kendiliğinden başlamaz. Kurulum yapılana kadar `setup-state.json` dosyası, kurulumu sonraya bırakıp bırakmadığınızı ve kurulumun teklif edildiği oturumların özet değerlerini tutar.
+Ayarlar (`config.json`), çalışan tabloları (`workers-*.md`), dersler (`lessons/*.md`), kartlar (`projects/*.md`) ve beyin açıksa dizini (`brain/`) hangi uygulamayı kullanırsanız kullanın varsayılan olarak `~/.claude/audra/` altında tutulur. `CLAUDE_CONFIG_DIR` tanımlıysa Audra bu dizinin altındaki `audra/` klasörünü kullanır. `AUDRA_HOME` ile doğrudan başka bir klasör seçebilirsiniz. Kancalar göreli bir `AUDRA_HOME` değerini yok sayar. Bu klasör açık projenin içindeyse (ve Claude klasörünüzün içinde değilse) kurulum ve beyin kendiliğinden başlamaz. Kurulum yapılana kadar `setup-state.json` dosyası, kurulumu sonraya bırakıp bırakmadığınızı ve kurulumun teklif edildiği oturumların özet değerlerini tutar. `seen-version.json`, yeniliklerini gördüğünüz son sürümü tutar.
 
 Hatırlatıcılar ve kota kontrolü sistemin geçici dizinindeki `audra/` klasörünü kullanır. Bu konumu `AUDRA_STATE` ile değiştirebilirsiniz. Ders hatırlatıcısı zaman damgalarını ve komutlarla hataların özet değerlerini kaydeder. Başlık hatırlatıcısı yalnızca mesaj sayılarını ve oturum ile başlık değiştirme çağrılarının kimliklerine ait özet değerlerini saklar. Kart hatırlatıcısı, oturum ve proje kimliklerinin özet değeri altında yalnızca mesaj sayısını tutar. İkisi de mesaj metnini kaydetmez. Kota kontrolü özetlenmiş oturum kimliği başına yalnızca bir zaman damgası tutar; `scripts/quota.mjs` çıktısına hesap bilgisi veya oturum içeriği yazmaz.
 
@@ -185,6 +185,8 @@ Claude Code için terminalde yapmak istediğiniz işleme uygun [komutu](https://
 claude plugin update audra@audra
 claude plugin uninstall audra@audra
 ```
+
+**Claude Code'da otomatik güncelleme.** Anthropic'e ait olmayan marketplace'lerde varsayılan olarak kapalıdır. Açmak için `/plugin` yazın, **Marketplaces** sekmesine geçin, `audra` satırını seçin ve otomatik güncellemeyi (auto-update) açın. Claude Code bundan sonra yeni sürümleri oturum başladıktan sonra indirir. Yeni sürüm, Claude Code'u bir sonraki açışınızda ya da `/reload-plugins` yazınca hemen devreye girer. Güncellemeden sonraki ilk mesajınızda yenilik tek satırla gösterilir.
 
 Codex veya Antigravity'ye daha önceki bir sürümü kurduysanız güncelleyin. 0.5 sürümü bu uygulamalarda düzgün çalışmıyordu. Ayarlarınız, kartlarınız ve dersleriniz korunur.
 

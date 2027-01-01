@@ -110,7 +110,7 @@
       live: null, empty: Boolean(data) && !model.notes.length,
     };
     const area = () => freeArea(view);
-    const app = { t, model, view, state, connection, reportProblem, showDate, relight, wake, area, coverNames, reload, grow };
+    const app = { t, model, view, state, connection, reportProblem, showDate, relight, wake, area, coverNames, reload, grow, hurry, isGrowing: () => Boolean(growth) };
     const camera = app.camera = Brain.camera.create(view, area, refitted => {
       if (refitted) coverNames();
       wake();
@@ -142,7 +142,8 @@
     let ready = false;
     let wasQuick = false;
     let growth = null;
-    let countedFrom = 0;
+    // Whether the disc has been painted for the notes that are on their way.
+    let prepared = true;
     let painting = false;
     let painted = null;
 
@@ -194,7 +195,8 @@
       frameId = 0;
       const passed = last ? Math.min(0.15, (now - last) / 1000) : 1 / 60;
       const turning = drifting();
-      if (last && wasQuick && pacer.add(now - last)) scene.resize(pacer.level);
+      // Painting the disc slows the frames for a moment, which says nothing about the drawing.
+      if (last && wasQuick && !painting && pacer.add(now - last)) scene.resize(pacer.level);
       last = now;
       const flying = camera.step(passed, { drifting: turning, held: state.held, ready });
       const growing = growth ? stepGrowth(passed) : false;
@@ -211,15 +213,25 @@
     }
 
     function stepGrowth(passed) {
-      const growing = growth.step(passed);
+      const moved = growth.step(passed, state.paused);
       scene.placeNotes(true);
-      showCount(Math.round(countedFrom + (model.notes.length - countedFrom) * growth.share));
-      if (growing) return true;
+      showCount(model.notes.length - growth.left);
+      // The projects have their stretches now; the last notes may take another minute.
+      if (!prepared && !growth.sliding) {
+        prepared = true;
+        camera.refit();
+        repaint();
+      }
+      if (!growth.finished) return moved;
       growth = null;
-      // What the camera frames has its final place only now.
-      camera.refit();
-      repaint();
+      live.settled();
       return false;
+    }
+
+    // Shows notes that are wanted now even if it isn't their turn yet.
+    function hurry(notes) {
+      growth?.hurry(notes);
+      wake();
     }
 
     function showCount(count) {
@@ -237,7 +249,6 @@
       if (!Array.isArray(data?.notes)) throw new Error("no notes");
       const standing = new Map([...model.clusters, ...model.notes].map(item => [item, item.local]));
       const wasEmpty = state.empty;
-      countedFrom = model.notes.length;
       Object.assign(model, Brain.model.build(data, t, model));
       const added = model.notes.filter(note => !standing.has(note));
       state.empty = !model.notes.length;
@@ -245,7 +256,8 @@
       if (isGone(state.selected)) panel.close();
       if (isGone(state.active)) state.active = null;
       if (isGone(state.hovered)) pointer.leave();
-      growth = Brain.growth.create(model, standing, view.calm);
+      growth = Brain.growth.create(model, standing, view, live.landed);
+      prepared = false;
       showInterface();
       if (wasEmpty && !state.empty) {
         document.body.classList.add("first-notes");
@@ -270,8 +282,8 @@
         ready = true;
         scene.setArt(art);
         wake();
-        // The brain may have grown meanwhile. While its notes still move, the end of that asks again.
-        if (!growth) repaint();
+        // The brain may have grown meanwhile. While its projects still move, the end of that asks again.
+        if (prepared) repaint();
       });
     }
 

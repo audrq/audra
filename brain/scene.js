@@ -134,7 +134,8 @@
       for (const note of model.notes) {
         ease(note, "lit", note.goal, 8);
         const flaring = live?.notes.get(note) < live?.due;
-        ease(note, "flare", flaring ? 1 : 0, flaring ? 6 : 2.5);
+        // A note that has just arrived glows up and fades more gently than one that was found.
+        ease(note, "flare", flaring ? 1 : note.shine, flaring ? 6 : note.move ? 1.8 : 2.5);
       }
       return changed;
     }
@@ -343,8 +344,7 @@
       for (let i = 0; i < list.length; i += 64) {
         const path = new Path2D();
         for (const { from, to } of list.slice(i, i + 64)) {
-          // A line appears once both of its notes have arrived.
-          if (from.arriving || to.arriving || !arcTop(from, to) || isOff(from, to)) continue;
+          if (!arcTop(from, to) || isOff(from, to)) continue;
           path.moveTo(from.sx, from.sy);
           path.quadraticCurveTo(spot.sx, spot.sy, to.sx, to.sy);
         }
@@ -361,18 +361,23 @@
       const isBright = ({ from, to }) => (selected ? from === selected || to === selected : searching && from.hit && to.hit);
       const quiet = (selected || typed ? 0.05 : 0.15) * (camera.inIntro ? 0.3 : 1);
       ctx.strokeStyle = "#cddcf2";
-      strokeArcs(links.slice(0, moving ? level.links : LEVELS[0].links), [[0.8, quiet]]);
+      // Lines of notes that have just arrived fade in one by one.
+      const shareOf = ({ from, to }) => Math.min(from.linked, to.linked);
+      const [settled, fresh] = [[], []];
+      for (const link of links) if (shareOf(link)) (shareOf(link) < 1 ? fresh : settled).push(link);
+      strokeArcs(settled.slice(0, moving ? level.links : LEVELS[0].links), [[0.8, quiet]]);
+      for (const link of fresh) strokeArcs([link], [[0.8, quiet * shareOf(link)]]);
       if (!selected && !searching) return;
       ctx.strokeStyle = ACCENT;
       const strong = selected ? 0.85 : typed ? 0.6 : 0.3;
-      strokeArcs(links.filter(isBright), [[5, selected ? 0.14 : 0.08], [1.2, strong]]);
+      strokeArcs(settled.filter(isBright), [[5, selected ? 0.14 : 0.08], [1.2, strong]]);
       if (selected && !view.calm) drawGlints(selected);
     }
 
     // A glint runs from the selected note to each linked one.
     function drawGlints(selected) {
       selected.links.forEach(({ note }, i) => {
-        if (!arcTop(selected, note)) return;
+        if (!note.linked || !arcTop(selected, note)) return;
         const t = (clock * 0.22 + i * 0.37) % 1;
         const [p, q, r] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
         const x = p * selected.sx + q * spot.sx + r * note.sx;
@@ -396,7 +401,7 @@
       const groups = [];
       const marked = [];
       for (const note of model.notes) {
-        if (!note.visible) continue;
+        if (!note.visible || !note.here) continue;
         const half = noteRadius(note) * ROOM;
         if (note.sx < -half || note.sy < -half || note.sx > w + half || note.sy > h + half) continue;
         note.half = half;
@@ -423,7 +428,7 @@
           ctx.drawImage(flare, note.sx - reach, note.sy - reach, reach * 2, reach * 2);
         };
         if (note === selected) shine(46 * beat, 0.9);
-        else if (flares && note.hit) shine((22 + 26 * flares) * beat, 0.85 * note.lit);
+        else if (flares && note.hit) shine((22 + 26 * flares) * beat, 0.85 * note.lit * note.here);
         if (!note.flare) continue;
         // Flares up a little beyond its size at first.
         const burst = !view.calm && state.live?.notes.has(note) ? 1 + 0.6 * Math.sin(note.flare * Math.PI) : 1;
@@ -455,7 +460,7 @@
       let best = null;
       let bestScore = Infinity;
       for (const note of model.notes) {
-        if (!note.visible || (state.searching && !note.hit)) continue;
+        if (!note.visible || note.here < 0.5 || (state.searching && !note.hit)) continue;
         const gap = Math.hypot(note.sx - x, note.sy - y) - noteRadius(note);
         if (gap > reach) continue;
         const score = Math.max(0, gap) + note.depth / camera.dist * 2;

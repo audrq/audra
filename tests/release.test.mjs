@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { NEWS } from "../hooks/lib/news.mjs";
 import { defaults, fixture, root } from "./helpers.mjs";
 
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
@@ -37,9 +38,17 @@ test("the package, plugin and marketplace describe the same release", () => {
   for (const file of ["plugin.json", "hooks.json"]) assert.ok(!fs.existsSync(path.join(root, file)), file);
 });
 
+test("the released version has its news in both languages", () => {
+  const news = NEWS[json("package.json").version];
+  for (const language of ["en", "tr"]) {
+    assert.match(news?.[language] ?? "", /^\S[^\r\n]{20,200}\.$/, language);
+    assert.doesNotMatch(news[language], /[.!?] /, "one sentence only");
+  }
+});
+
 test("each event runs exactly the intended Node hook", () => {
   const expected = {
-    UserPromptSubmit: ["", "title-reminder", "card-reminder", "setup-start", "brain-grow"],
+    UserPromptSubmit: ["", "title-reminder", "card-reminder", "setup-start", "brain-grow", "update-note"],
     PreToolUse: ["Agent|Bash|PowerShell", "plan-gate", "card-gate", "quota-gate"],
     PostToolUseFailure: ["", "lessons-reminder"],
     PostToolUse: ["Bash|PowerShell", "lessons-reminder"],

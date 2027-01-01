@@ -151,4 +151,5 @@ A Claude-only setup produces this file:
 1. Sum up the choices in a short list of plain words. Show the settings file path or the worker table only if the user asks. Say that writing "Set up Audra" changes any of it.
 2. If the brain is on, say they can ask to see it, or type `/audra:brain` in Claude Code.
 3. If `projectCards` is on, check the current folder with `project-card.mjs status --cwd "<folder>"`, run with `node` from the same folder as the setup script. If it's a Git project without a card, run [introduce](../introduce/SKILL.md) right away, unless the user has said not to. Say that the same happens in other projects.
-4. If the user's first message asked for something, go on with it now.
+4. In Claude Code only, and only if Audra had no settings before this setup, mention automatic updates once, in one or two sentences: they are off for Audra until the user types `/plugin`, goes to the **Marketplaces** tab, selects `audra` and turns on auto-update. New versions then load the next time Claude Code starts, or with `/reload-plugins`. Don't change this setting yourself.
+5. If the user's first message asked for something, go on with it now.

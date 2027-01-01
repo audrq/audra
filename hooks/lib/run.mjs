@@ -11,6 +11,10 @@ export const OTHER_APP_VARS = [
 export const AUTOMATED_PROMPT =
   /^\s*(?:\[SYSTEM NOTIFICATION|<(?:task-notification|ci-monitor-event|side-sessions-event|scheduled-task|system-reminder))/;
 
+/** Whether notes to the user are in Turkish. */
+export const turkish = prompt =>
+  Intl.DateTimeFormat().resolvedOptions().locale.startsWith("tr") || /[ğĞşŞı]/.test(prompt);
+
 // Hooks only give advice or deny a specific action. Any error leaves Claude alone.
 export async function runHook(url, handler, { withoutConfig = false } = {}) {
   try {

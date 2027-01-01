@@ -30,7 +30,7 @@
   const colorAt = i => PALETTE[i] || hueColor(i);
 
   // `lit` and `glow` move towards their goals while drawing.
-  const createCluster = (id, name, color) => ({ id, name, color, notes: [], lit: 1, goal: 1, glow: 0, glowGoal: 0, x: 0, y: 0, z: 0 });
+  const createCluster = (id, name, color) => ({ id, name, color, notes: [], lit: 1, goal: 1, glow: 0, glowGoal: 0, move: null, x: 0, y: 0, z: 0 });
 
   function contentOf(raw, cluster, t) {
     return {
@@ -40,9 +40,10 @@
       links: [], fields: undefined,
     };
   }
-  // `here` is how far a new note has appeared; `flare` is the light of a live event.
+  // `here` is how far a new note has appeared and `linked` how far its lines have; `flare` is the light of a live event,
+  // and `shine` what it falls back to. `move` belongs to growth.js.
   const createNote = () => ({
-    hit: true, lit: 1, goal: 1, here: 1, arriving: false, flare: 0, flareSize: 0, x: 0, y: 0, z: 0, sx: 0, sy: 0, depth: 0,
+    hit: true, lit: 1, goal: 1, here: 1, linked: 1, move: null, flare: 0, flareSize: 0, shine: 0, x: 0, y: 0, z: 0, sx: 0, sy: 0, depth: 0,
   });
 
   // Takes the graph of the server or the sample data. Missing and unknown values must never break the page.

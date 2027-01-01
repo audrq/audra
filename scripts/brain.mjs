@@ -17,6 +17,7 @@ import { fold } from "./brain/text.mjs";
 import { SAFE_DIR, windowsProgram } from "./programs.mjs";
 import { findProject, repositoryRoot, writeAtomic } from "./project-card.mjs";
 import { redact } from "./secrets.mjs";
+import { appVersion } from "./seen-version.mjs";
 
 const TYPES = ["card", "lesson", "decision", "session", "memory", "document"];
 const MAX_LIMIT = 100;
@@ -129,7 +130,16 @@ function readable(store, { memories, documents }) {
   };
 }
 
-/** Expects the caller to hold the lock. */
+/** Who the page says has grown: the one project that all new notes with a project belong to, or null. */
+function projectOf(notes, projects) {
+  const ids = unique(notes.map(({ project }) => project).filter(id => id !== null));
+  return ids.length === 1 ? projects.find(({ id }) => id === ids[0])?.name ?? ids[0] : null;
+}
+
+/**
+ * Expects the caller to hold the lock. Every command that updates the index goes through here, so this is the one place
+ * that tells an open page about new notes, whichever command found them.
+ */
 async function updateIndex({ dir, folders, grow, memories, documents, full = false }) {
   const list = grow || memories || documents ? await loadJoined(indexDir(dir)) : { projects: [], warnings: [] };
   // The IDs and names of the cards pass the same filter.
@@ -143,7 +153,15 @@ async function updateIndex({ dir, folders, grow, memories, documents, full = fal
   const members = grow ? new Set(joined.map(({ id }) => id)) : null;
   const parse = (source, cursor) => parseSource(source, { projects: listing.projects, joined: members, cursor });
   const result = await store.update(listing, parse, { full });
-  return { ...result, store, warnings: unique([...list.warnings, ...listing.warnings, ...result.warnings]) };
+  const added = new Set(result.fresh);
+  // A note that repeats another one isn't shown, so it isn't new either.
+  const notes = added.size ? await collectNotes(readable(store, { memories, documents })) : [];
+  const fresh = notes.filter(({ id }) => added.has(id));
+  if (fresh.length) {
+    const project = projectOf(fresh, [...store.projects(), ...joined]);
+    await tellServer({ dir }, { kind: "grow", project, added: fresh.slice(0, MAX_ADDED).map(({ id }) => id), total: notes.length });
+  }
+  return { ...result, fresh: fresh.length, store, warnings: unique([...list.warnings, ...listing.warnings, ...result.warnings]) };
 }
 
 /** Brings the index up to date. Returns the counts of source files, the warnings and the open store. */
@@ -277,21 +295,20 @@ async function runJoin(context, { cwd, memory }) {
     printWarnings(context, list.warnings);
     const old = list.projects.find(entry => entry.id === id);
     const folder = repositoryRoot(project, old?.root);
-    if (old && (!memoryDir || old.memory === memoryDir) && (old.root ?? null) === folder) return null;
-    const before = new Set((await collectNotes(await openStore(root))).map(note => note.id));
-    writeJoined(root, [...list.projects.filter(entry => entry !== old), {
-      id, name, memory: memoryDir ?? old?.memory ?? null, root: folder,
-    }]);
-    const { store, warnings } = await updateIndex(context);
+    const isKnown = old && (!memoryDir || old.memory === memoryDir) && (old.root ?? null) === folder;
+    if (!isKnown) {
+      writeJoined(root, [...list.projects.filter(entry => entry !== old), {
+        id, name, memory: memoryDir ?? old?.memory ?? null, root: folder,
+      }]);
+    }
+    // Also for a project that is already there: its card may have been written since.
+    const { store, fresh, warnings } = await updateIndex(context);
     printWarnings(context, warnings);
-    const now = (await collectNotes(store)).map(note => note.id);
-    return { isNew: !old, added: now.filter(noteId => !before.has(noteId)), total: now.length };
+    return isKnown && !fresh ? null : { fresh, total: (await collectNotes(store)).length };
   });
-  if (!joining) return context.out(`${name} is already part of the brain.`);
-  const { isNew, added, total } = joining;
-  context.out(`${name} is part of the brain. Notes: ${added.length} added, ${total} in total.`);
-  // Only its folder may have been filled in.
-  if (isNew || added.length) await tellServer(context, { kind: "grow", project: name, added: added.slice(0, MAX_ADDED), total });
+  context.out(joining
+    ? `${name} is part of the brain. Notes: ${joining.fresh} added, ${joining.total} in total.`
+    : `${name} is already part of the brain.`);
 }
 
 async function runStatus(context) {
@@ -328,7 +345,6 @@ async function runDelete({ dir, out }) {
 
 const serverFile = root => join(root, "server.json");
 const pageAddress = ({ port }) => pageUrl(port, "").replace(/#$/, "");
-const appVersion = () => JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 /** What the last server wrote about itself. That server may be long gone, so never act on its pid. */
 function readServer(root) {
