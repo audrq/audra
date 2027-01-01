@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dataDir } from "../hooks/lib/config.mjs";
+import { tellBrain } from "./brain/notify.mjs";
 import { runGit } from "./programs.mjs";
 import { hasSecret } from "./secrets.mjs";
 
@@ -501,13 +502,18 @@ function main() {
   if (args.command === "begin") console.log(begin(args.cwd));
   if (args.command === "save") {
     const file = save(args);
+    tellBrain(args.cwd);
     console.log(file);
     const headings = HOW_HEADINGS.map(heading => "## " + heading.toLowerCase());
     if (!readFileSync(file, "utf8").split("\n").some(line => headings.includes(line.trim().toLowerCase()))) {
       console.error(`The card was saved without the recommended "${HOW_HEADINGS[0]}" section.`);
     }
   }
-  if (args.command === "note") console.log(addNote(args.cwd, args.text) ? "Note added." : "The card already has that note.");
+  if (args.command === "note") {
+    const added = addNote(args.cwd, args.text);
+    if (added) tellBrain(args.cwd);
+    console.log(added ? "Note added." : "The card already has that note.");
+  }
   if (args.command === "brief") {
     const { file, stale } = writeBrief(args);
     if (stale) console.error(`Warning: the project card is stale (${stale}).`);

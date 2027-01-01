@@ -188,6 +188,7 @@
       if (!move) return;
       clearTimeout(flight);
       markActive(true);
+      if (option?.match) app.hurry([option.match.note]);
       if (option?.match) flight = setTimeout(() => camera.flyToNote(option.match.note), view.calm ? 0 : FLY_DELAY_MS);
       app.relight();
     }

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { ADVISORS, APPS, MODES, brainSettings, dataDir, isEnabled, loadConfig, valid } from "../hooks/lib/config.mjs";
 import { writeAtomic } from "./project-card.mjs";
 import { agyBin, claudeBin, claudeEnv, resolveExe, runCommand } from "./quota.mjs";
+import { recordSeen } from "./seen-version.mjs";
 
 const USAGE = `Usage:
   node setup.mjs check
@@ -222,6 +223,8 @@ export function save({ host, answers, dir = dataDir() }) {
   mkdirSync(join(dir, "lessons"), { recursive: true });
   writeAtomic(file, JSON.stringify(config, null, 2) + "\n");
   rmSync(join(dir, SETUP_STATE), { force: true });
+  // Nothing is news to a new user.
+  if (!existing) recordSeen(dir);
   // The apps share one tool list, so refresh every table and drop those no longer needed.
   for (const app of APPS) {
     if (config.hosts[app]?.mode === "subagents") writeAtomic(tableFile(dir, app), workerTable(config, app));

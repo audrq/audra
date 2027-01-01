@@ -363,3 +363,93 @@ test("memories turned on later are added without a word", async t => {
   assert.equal(b.submit(fields), undefined);
   assert.deepEqual(b.attempts(), []);
 });
+
+// New notes of a project that is already there
+
+/** Opens a page's view of the running server and returns a function that gives its "grow" events so far. */
+async function watcher(b) {
+  const url = new URL(/^OPEN (\S+)/.exec((await b.call("live")).out)[1]);
+  const session = await fetch(new URL("/api/session", url), { method: "POST", body: JSON.stringify({ code: url.hash.slice(1) }) });
+  const headers = { Authorization: "Bearer " + (await session.json()).token };
+  let after = (await (await fetch(new URL("/api/events", url), { headers })).json()).last;
+  /** The next events. The server answers as soon as there is one. */
+  const next = async () => {
+    const answer = await (await fetch(new URL("/api/events?after=" + after, url), { headers })).json();
+    after = answer.last;
+    return answer.events;
+  };
+  const last = async () => (await (await fetch(new URL("/api/events", url), { headers })).json()).last;
+  return { next, last, seen: () => after };
+}
+
+test("join tells the page about new notes of a joined project, and only then", async t => {
+  const b = brain(t);
+  const dir = b.repo("alpha");
+  await b.call("join", "--cwd", dir);
+  const page = await watcher(b);
+  assert.match((await b.call("join", "--cwd", dir)).out, /already part/);
+  assert.equal(await page.last(), 0);
+
+  b.card(dir, "alpha", "\n## Technology\n\nNode.\n");
+  assert.match((await b.call("join", "--cwd", dir)).out, /^alpha is part of the brain\. Notes: 2 added, 2 in total\.\n$/);
+  const [event, ...others] = await page.next();
+  assert.deepEqual(others, []);
+  assert.deepEqual([event.kind, event.project, event.added.length, event.total], ["grow", "alpha", 2, 2]);
+
+  // Another text under the same heading is the same note.
+  b.card(dir, "alpha", "\n## Technology\n\nNode and Git.\n");
+  assert.match((await b.call("join", "--cwd", dir)).out, /already part/);
+  assert.equal(await page.last(), page.seen());
+});
+
+test("whichever command finds new notes, the page hears of them once and before the search", async t => {
+  const b = brain(t);
+  const dir = b.repo("alpha");
+  b.card(dir, "alpha");
+  await b.call("join", "--cwd", dir);
+  const page = await watcher(b);
+  b.lesson("one", "alpha");
+  await b.call("search", "--query", "rule");
+  assert.deepEqual((await page.next()).map(({ kind, project, added }) => [kind, project, added?.length]),
+    [["grow", "alpha", 1], ["search", undefined, undefined]]);
+  for (const command of [["build"], ["build", "--full"], ["serve", "--no-open"]]) {
+    b.lesson("for " + command.join(" "));
+    assert.equal((await b.call(...command)).code, 0);
+    assert.deepEqual((await page.next()).map(({ kind, project, added }) => [kind, project, added.length]), [["grow", null, 1]]);
+    await b.call(...command);
+    assert.equal(await page.last(), page.seen());
+  }
+});
+
+test("a saved card and a note on it reach the open page by themselves", async t => {
+  const b = brain(t);
+  const dir = b.repo("alpha");
+  await b.call("join", "--cwd", dir);
+  const page = await watcher(b);
+  b.introduce(dir);
+  const [saved] = await page.next();
+  assert.deepEqual([saved.kind, saved.project], ["grow", "alpha"]);
+  assert.ok(saved.added.length >= 1);
+  assert.equal(b.run("note", "--cwd", dir, "--text", "Ship on Fridays.").status, 0);
+  const [noted] = await page.next();
+  assert.deepEqual([noted.kind, noted.added.length], ["grow", 1]);
+  assert.match(noted.added[0], /^decision_/);
+  await until(() => !fs.existsSync(b.file("brain", "lock")), "the join to end");
+});
+
+test("saving a card starts nothing while the brain is off, and joins nothing without grow", async t => {
+  const b = brain(t, { enabled: false });
+  const dir = b.repo("alpha");
+  b.introduce(dir);
+  await sleep(1_500);
+  assert.ok(!fs.existsSync(b.file("brain")));
+  b.set({ grow: false });
+  assert.equal(b.run("note", "--cwd", dir, "--text", "A rule.").status, 0);
+  await until(() => fs.existsSync(b.file("brain", "catalog.json")) && !fs.existsSync(b.file("brain", "lock")), "the index");
+  assert.ok(!fs.existsSync(b.file("brain", "joined.json")));
+  // A project that isn't in a growing brain yet joins with its card.
+  b.set({});
+  assert.equal(b.run("note", "--cwd", dir, "--text", "Another rule.").status, 0);
+  await until(() => fs.existsSync(b.file("brain", "joined.json")) && !fs.existsSync(b.file("brain", "lock")), "the project to join");
+  assert.equal(b.joined()[0].name, "alpha");
+});

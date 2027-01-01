@@ -42,6 +42,8 @@ const MIN_OVERLAP = 0.6;
 const MAX_COMPARISONS = 1_000_000;
 
 const sha = text => createHash("sha256").update(text).digest("hex");
+/** Where the brain-grow hook records the process that joins a project. */
+export const growRecord = (dir, id) => join(dir, sha(id).slice(0, 24) + ".grow");
 const sourceId = key => sha(key).slice(0, 16);
 const isObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -444,7 +446,8 @@ function writeSource(root, source, { notes, cursor }, previous) {
 }
 
 /**
- * Brings the index in line with the listing. The order keeps every crash harmless:
+ * Brings the index in line with the listing. `fresh` in the result holds the IDs of the notes that weren't there before.
+ * The order keeps every crash harmless:
  * 1. write new source files; the catalog doesn't know them, but the next update picks up the newest
  * 2. delete the files of sources that are gone, so that no rebuilt catalog can bring them back
  * 3. replace the catalog
@@ -459,7 +462,7 @@ async function updateIndex(root, listing, parse, { full = false } = {}) {
 
   const files = listSourceFiles(root);
   const entries = new Map();
-  const result = { added: 0, changed: 0, removed: 0, unchanged: 0, warnings: [...catalog.warnings] };
+  const result = { added: 0, changed: 0, removed: 0, unchanged: 0, fresh: [], warnings: [...catalog.warnings] };
   const warn = text => result.warnings.push(text);
   const gone = [];
   const damaged = [];
@@ -505,6 +508,8 @@ async function updateIndex(root, listing, parse, { full = false } = {}) {
     result.warnings.push(...parsed.warnings ?? []);
     touchLock(lock);
     const current = writeSource(root, source, parsed, newest);
+    const before = new Set(newest?.doc.notes.map(note => note.id));
+    result.fresh.push(...current.doc.notes.map(note => note.id).filter(noteId => !before.has(noteId)));
     entries.set(id, entryOf(current, { ...source, context: source.context ?? null }));
     superseded.push(...(files.get(id) ?? []).filter(file => file !== current.file));
     result[!newest ? "added" : current === newest ? "unchanged" : "changed"]++;

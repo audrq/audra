@@ -85,6 +85,14 @@
       return Math.hypot(x, z) / R;
     }
 
+    // Where something will be once it has stopped moving, so that the view doesn't aim at a note still in flight.
+    function restingPlace(item) {
+      if (!item.move) return item;
+      const [x, z, y] = item.move.end;
+      const [cos, sin] = [Math.cos(discAngle()), Math.sin(discAngle())];
+      return { x: x * cos - z * sin, y, z: x * sin + z * cos };
+    }
+
     // Finds the distance and screen offset at which the places just fill the free area.
     function fit(places, pose, least, pad) {
       const area = freeArea();
@@ -124,7 +132,7 @@
       const home = fit(RIM, homePose, 600, view.compact ? 4 : 44);
       self.homeDist = home.dist;
       if (self.atHome) setGoal(home);
-      else if (subject) setGoal(fit(subject.notes, subject.pose, subject.least, view.compact ? 30 : 64));
+      else if (subject) setGoal(fit(subject.notes.map(restingPlace), subject.pose, subject.least, view.compact ? 30 : 64));
       onChange(true);
     }
 
@@ -135,7 +143,10 @@
     }
 
     // Looks inwards from outside the arm, so the core glows on the horizon.
-    const outsideYaw = cluster => (cluster.arm ? Math.atan2(cluster.x, cluster.z) + 0.22 : goal.yaw);
+    function outsideYaw({ arm }, item) {
+      const { x, z } = restingPlace(item);
+      return arm ? Math.atan2(x, z) + 0.22 : goal.yaw;
+    }
 
     function flyTo(next) {
       self.atHome = false;
@@ -145,10 +156,10 @@
     }
     function flyToCluster(cluster) {
       const pitch = !cluster.arm ? 0.66 : view.compact ? 0.62 : 0.4;
-      flyTo({ notes: cluster.notes, pose: { yaw: outsideYaw(cluster), pitch, roll: view.compact ? -0.3 : -0.06 }, least: 330 });
+      flyTo({ notes: cluster.notes, pose: { yaw: outsideYaw(cluster, cluster), pitch, roll: view.compact ? -0.3 : -0.06 }, least: 330 });
     }
     function flyToNote(note) {
-      const pose = { yaw: outsideYaw(note.cluster), pitch: view.compact ? 0.85 : 0.6, roll: view.compact ? -0.12 : -0.06 };
+      const pose = { yaw: outsideYaw(note.cluster, note.cluster), pitch: view.compact ? 0.85 : 0.6, roll: view.compact ? -0.12 : -0.06 };
       flyTo({ notes: [note, ...note.links.map(link => link.note)], pose, least: 430 });
     }
 
@@ -156,8 +167,7 @@
     function visit(notes, least) {
       const from = back || { atHome: self.atHome, subject, goal: { ...goal } };
       const [first] = notes;
-      const yaw = first.cluster.arm ? Math.atan2(first.x, first.z) + 0.22 : goal.yaw;
-      flyTo({ notes, pose: { yaw, pitch: view.compact ? 0.85 : 0.58, roll: view.compact ? -0.12 : -0.06 }, least });
+      flyTo({ notes, pose: { yaw: outsideYaw(first.cluster, first), pitch: view.compact ? 0.85 : 0.58, roll: view.compact ? -0.12 : -0.06 }, least });
       back = from;
       gentle = 0;
     }
